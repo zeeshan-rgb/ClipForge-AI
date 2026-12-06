@@ -164,6 +164,8 @@ class Clip(Base):
     overridden: Mapped[bool | None] = mapped_column(default=False)  # approved despite failing a check
     # Story mode: the owner's narration lines (text, recording, time), story cards and stickers
     story: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    # Opening title: the owner's own words over the first seconds (text, look, timing, logo); see title_overlay.py
+    title_overlay: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
 
     project: Mapped[Project] = relationship(back_populates="clips")
 

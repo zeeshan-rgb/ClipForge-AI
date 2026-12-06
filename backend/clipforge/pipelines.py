@@ -42,6 +42,7 @@ from . import qc
 from . import youtube as yt
 from .ai.base import AIError
 from . import story as story_mod
+from . import title_overlay as title_mod
 from .captions import build_captions, clip_words, credit_tag_text, label_size, part_label_text, tag_size, to_ass
 from .duration import ClipPlan, Context, DurationSettings, Word, plan_moment
 from .framing import (
@@ -51,6 +52,7 @@ from .framing import (
     FramePlan,
     decode_size,
     drawer,
+    faces_in_output,
     find_facecam,
     make_detector,
     place_text,
@@ -70,6 +72,7 @@ from .media import (
     make_thumbnail,
     measure_loudness,
     probe_media,
+    read_frames,
     render_framed,
     replace_audio,
     render_music_stem,
@@ -77,6 +80,7 @@ from .media import (
     run,
     tool_version,
 )
+from .media import _filter_path
 from datetime import timedelta
 
 from . import outreach
@@ -908,23 +912,9 @@ def _render_clip(ctx: StageContext, c: dict, words: list, tracks: dict, options:
     segments, length = c["segments"], c["duration"]
     out_dir = dest.parent
     stem = dest.stem.removesuffix("_vertical")  # clip_01_part1.ass beside clip_01_part1_vertical.mp4
-    plan, samples = _clip_plan(ctx.settings, ctx.project_id, c["framing"], W, H)
-    style_in = options.caption_style
-    style = style_in.resolve()
-    label_text = part_label_text(c["part"], c["parts"]) if options.part_labels else ""
-    tag_text = credit_tag_text(credit) if options.credit_tag else ""
-    placement = place_text(plan, samples, style.position, style.size, style.outline,
-                           (label_text, *label_size(label_text)) if label_text else None,
-                           (tag_text, *tag_size(tag_text)) if tag_text else None)
-    lo, hi = min(a for a, _ in segments), max(b for _, b in segments)  # a teaser may come first
-    nearby = [w for w in words if float(w["e"]) > lo and float(w["s"]) < hi]
-    result = build_captions(nearby, [list(seg) for seg in segments], length, style_in,
-                            position=placement["caption_position"], label=placement["label"],
-                            tag=placement["tag"])
-    story = story_mod.normalise(c.get("story"))
-    ass_text = result.ass
-    if story["lines"] or story["cards"] or story["stickers"]:
-        ass_text = story_mod.add_to_ass(ass_text or to_ass([], style), story, length)
+    o = _overlays(ctx.settings, ctx.project_id, c, words, options, W, H, credit)
+    plan, placement, result, story, ass_text = o["plan"], o["placement"], o["result"], o["story"], o["ass"]
+    style_in, nearby, title_layout = o["style_in"], o["nearby"], o["title"]
     ass_path = None
     if ass_text:
         ass_path = out_dir / f"{stem}.ass"
@@ -950,7 +940,8 @@ def _render_clip(ctx: StageContext, c: dict, words: list, tracks: dict, options:
             limit = PEAK_CEILING
             loudness = {"before_lufs": (before or {}).get("lufs"), "before_true_peak": (before or {}).get("true_peak"),
                         "gain_db": None if gain is None else round(gain, 2), "target_lufs": TARGET_LUFS}
-        render_framed(ctx.settings, video, dest, segments, drawer(plan, width, scale), size, ass_path,
+        draw = title_mod.with_logo(drawer(plan, width, scale), title_layout, o["logo"], width)
+        render_framed(ctx.settings, video, dest, segments, draw, size, ass_path,
                       width=width, fps=fps, has_audio=has_audio, music=spec, audio_channels=channels, final=final,
                       gain_db=gain, peak_limit=limit, check=ctx.check, on_progress=on_progress, voice=voice)
         if loudness is not None:
@@ -980,7 +971,106 @@ def _render_clip(ctx: StageContext, c: dict, words: list, tracks: dict, options:
             # the streamer's speech, less where the owner narrates over it (the clip's sound is lowered there)
             "speech": [(a, b) for a, b in speech if not any(a < ne + 0.2 and b > ns - 0.2 for ns, ne in narration)],
             "has_audio": has_audio, "music_used": spec is not None, "voice_used": voice is not None,
-            "story": story_mod.contribution(story, length), "narration": narration}
+            "story": story_mod.contribution(story, length), "narration": narration,
+            "title": title_layout.summary() if title_layout else None}
+
+
+def _overlays(settings, project_id: int, c: dict, words: list, options: ProjectOptions, W: int, H: int,
+              credit: str | None) -> dict:
+    """Everything drawn over a clip's picture: captions, PART label, credit, Story-mode items and the
+    opening title, laid out together so none covers another. Shared by the render and the title preview."""
+    segments, length = c["segments"], c["duration"]
+    plan, samples = _clip_plan(settings, project_id, c["framing"], W, H)
+    style_in = options.caption_style
+    style = style_in.resolve()
+    label_text = part_label_text(c["part"], c["parts"]) if options.part_labels else ""
+    tag_text = credit_tag_text(credit) if options.credit_tag else ""
+    placement = place_text(plan, samples, style.position, style.size, style.outline,
+                           (label_text, *label_size(label_text)) if label_text else None,
+                           (tag_text, *tag_size(tag_text)) if tag_text else None)
+    lo, hi = min(a for a, _ in segments), max(b for _, b in segments)  # a teaser may come first
+    nearby = [w for w in words if float(w["e"]) > lo and float(w["s"]) < hi]
+    result = build_captions(nearby, [list(seg) for seg in segments], length, style_in,
+                            position=placement["caption_position"], label=placement["label"],
+                            tag=placement["tag"])
+    story = story_mod.normalise(c.get("story"))
+    ass_text = result.ass
+    if story["lines"] or story["cards"] or story["stickers"]:
+        ass_text = story_mod.add_to_ass(ass_text or to_ass([], style), story, length)
+    spec = title_mod.spec_of(c.get("title"))
+    layout, logo = None, None
+    if spec.active():
+        if spec.logo:
+            logo = title_mod.load_logo(title_mod.logo_dir(settings, project_id) / Path(spec.logo).name)
+        blockers = title_mod.obstacles(placement, style.size, style.outline, result.lines if style_in.enabled else [],
+                                       story, min(spec.seconds, length))
+        layout = title_mod.place(spec, length, blockers, faces_in_output(plan, samples, spec.seconds),
+                                 title_mod.logo_aspect(logo))
+        ass_text = title_mod.add_to_ass(ass_text or to_ass([], style), layout)
+    return {"plan": plan, "placement": placement, "result": result, "story": story, "ass": ass_text,
+            "style_in": style_in, "nearby": nearby, "title": layout, "logo": logo}
+
+
+def title_still(settings, s: Session, project_id: int, clip_id: int, spec: dict, at: float, dest: Path,
+                width: int = 540) -> dict:
+    """One frame of the Short at clip time `at`, with captions and the given (unsaved) title, as a PNG.
+
+    Built by the same compositor and caption renderer as the Short itself, so it shows what the
+    render will show. No AI.
+    """
+    import cv2
+
+    project, clip = s.get(Project, project_id), s.get(Clip, clip_id)
+    if project is None or clip is None or clip.project_id != project_id:
+        raise MediaError("Clip not found")
+    options = ProjectOptions(**normalise_options(project.options))
+    [c] = [r for r in _clip_rows(s, project_id) if r["id"] == clip_id]
+    c["title"] = spec
+    media = dict(project.media or {})
+    source = Path(project.source_path) if project.source_path else None
+    proxy = Path(project.proxy_path) if project.proxy_path else None
+    if source and source.is_file() and media.get("width") and media.get("height"):
+        video, W, H = source, int(media["width"]), int(media["height"])
+    elif proxy and proxy.is_file():
+        info = probe_media(settings, proxy)
+        video, W, H = proxy, int(info["width"]), int(info["height"])
+    else:
+        raise MediaError("Neither the original video nor its preview copy is available")
+    segments = c["segments"]
+    if not segments:
+        raise MediaError("This clip has no cut yet")
+    at = min(max(0.0, at), max(0.0, c["duration"] - 0.05))
+    o = _overlays(settings, project_id, c, _words(s, project_id), options, W, H, _credit(project))
+    acc, src_t = 0.0, float(segments[0][0])
+    for a, b in segments:  # clip time back to the video's clock
+        if at <= acc + (b - a):
+            src_t = a + (at - acc)
+            break
+        acc += b - a
+    size, scale = decode_size(W, H, width)
+    frame = next(iter(read_frames(settings, video, src_t, src_t + 0.2, 10.0, size)), None)
+    if frame is None:
+        raise MediaError("Could not read a frame from the video")
+    draw = title_mod.with_logo(drawer(o["plan"], width, scale), o["title"], o["logo"], width)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    plain = dest.with_name(dest.stem + "_plain.png")
+    ok, buf = cv2.imencode(".png", draw(frame, at))
+    if not ok:
+        raise MediaError("Could not draw the frame")
+    plain.write_bytes(buf.tobytes())
+    ass = dest.with_suffix(".ass")
+    cmd = [settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-loop", "1", "-framerate", "25",
+           "-i", str(plain)]
+    if o["ass"]:
+        ass.write_text(o["ass"], encoding="utf-8")
+        look = (f"setpts=PTS+{at:.3f}/TB,ass={_filter_path(ass)}:fontsdir={_filter_path(settings.fonts_dir)}")
+        cmd += ["-vf", look]
+    try:
+        run(cmd + ["-frames:v", "1", str(dest)], timeout=60)
+    finally:
+        plain.unlink(missing_ok=True)
+        ass.unlink(missing_ok=True)
+    return {"title": o["title"].summary() if o["title"] else None, "at": round(at, 2)}
 
 
 def _credit(project: Project) -> str | None:
@@ -995,7 +1085,8 @@ def _clip_rows(s: Session, project_id: int) -> list[dict]:
         {"id": c.id, "rank": c.rank or 0, "part": c.part or 1, "parts": c.parts or 1, "review": c.review,
          "segments": [tuple(seg) for seg in (c.segments or [])], "duration": float(c.duration or 0),
          "music": dict(c.music) if c.music else None, "framing": dict(c.framing) if c.framing else None,
-         "story": dict(c.story) if c.story else None}
+         "story": dict(c.story) if c.story else None,
+         "title": dict(c.title_overlay) if c.title_overlay else None}
         for c in s.scalars(select(Clip).where(Clip.project_id == project_id).order_by(Clip.rank, Clip.part, Clip.id)).all()
     ]
 
@@ -1041,7 +1132,7 @@ def _captions(ctx: StageContext) -> dict:
                 clip.captions = {**result.report(), "lines": result.lines, "style": done["style"].model_dump(),
                                  "position": placement["caption_position"], "moved": placement["caption_note"],
                                  "face_share": placement["caption_face_share"], "label": placement["label"],
-                                 "tag": placement["tag"]}
+                                 "tag": placement["tag"], "title": done.get("title")}
                 s.commit()
 
     with ctx.session() as s:  # the summary covers every clip, not just the ones rendered this time
@@ -1312,6 +1403,7 @@ def _final(ctx: StageContext) -> dict:
                        for x in quality["checks"]],
             "passed": quality["passed"], "score": quality["score"],
             "rights_status": rights, "rendered_at": iso(utcnow()), "story": done.get("story"),
+            "title": done.get("title"),
         }
         made += 1
         with ctx.session() as s:

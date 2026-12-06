@@ -1,6 +1,6 @@
 # ClipForge AI — Project status
 
-Updated 2026-11-17, after Phase 9. Detail for each phase is in
+Updated 2026-12-06 (opening title); phases as of Phase 9. Detail for each phase is in
 [ROADMAP.md](ROADMAP.md); feature items are in [TASKS.md](TASKS.md).
 
 ## Where it stands
@@ -67,6 +67,39 @@ found and fixed: the posting-schedule panel formatted dates with options the
 browser rejects (`weekday` with `dateStyle`), which blanked the whole Generated
 Shorts page. Gmail and YouTube are connected through the new Google Cloud
 project; no email has been sent and no Short uploaded.
+
+## 2026-12-06: Opening title
+
+Each Short can now carry an optional title and subtitle for its first 3 s
+(adjustable from 0.5 to 10 s), set in Clip editor → Opening title. It is
+built in `title_overlay.py` and `api/title.py`, and stored in a new nullable
+`clips.title_overlay` column. The look is fully adjustable: font, size,
+colours, outline, shadow, box or band, accent bar, logo, and four presets.
+It can sit at the top, centre or bottom, with entry and exit animations. It is
+burned into the final MP4 together with the captions. Placement avoids the
+captions, labels, credit, story items, YouTube's UI zones and faces where it
+can; the editor explains any move.
+
+How it was checked:
+- 17 new tests, including an end-to-end render. The render keeps 1080×1920
+  and sound and picture the same length, shows the title only during its
+  seconds, and its preview still is within 12 levels of the rendered frame.
+- 563 backend tests pass in all (17 min).
+- The dashboard builds.
+- On the test server, finals were rendered for three projects (a facecam
+  gaming composite, Tears of Steel, and a third), with frames checked at
+  entry, middle, exit and after.
+- Four looks were checked over real Minecraft frames for readability.
+
+Limits:
+- It does not detect a game's HUD or in-game text. A centred band covered a
+  burned-in game graphic in one Minecraft frame.
+- On busy facecam layouts no spot is face-free, so it takes the spot that
+  covers faces least, and the editor says so.
+- The editor's video preview shows the title only after a re-render; the
+  still preview is exact.
+- The Instagram reference reel asked for style matching was login-gated, so
+  no style was copied from it.
 
 ## Next
 

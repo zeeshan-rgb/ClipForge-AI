@@ -5,6 +5,7 @@ import { api, LAYOUT_LABEL, type CaptionStyle, type Clip, type Layout, type Proj
 import { CaptionStyleForm } from '../components/CaptionStyleForm'
 import { QualityList, ScoreBadge } from '../components/Quality'
 import { StoryPanel } from '../components/StoryPanel'
+import { TitlePanel } from '../components/TitlePanel'
 import { CATEGORY_LABEL, duration as clock } from '../format'
 import { Badge, Empty, ErrorNote, JobPanel, PageHeader, Section, Spinner } from '../ui'
 
@@ -425,6 +426,7 @@ function Editor({ project, clips, clipId }: { project: Project; clips: Clip[]; c
       </div>
 
       <div className="space-y-4">
+        <TitlePanel project={project} clip={clip} busy={busy} />
         <Section title="Caption style for this project">
           <p className="mb-5 text-sm text-soft">
             One style for every clip and every part in this project, so connected parts match. Saving re-renders the

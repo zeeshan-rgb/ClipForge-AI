@@ -208,6 +208,29 @@ automatically once they carry at least 4 s of your narration. Stickers are drawn
 by ClipForge as text; music can come from a YouTube Audio Library folder
 (Settings → Music library → "Add a folder"), with moods guessed per track.
 
+## Opening title (your words over the first 3 seconds)
+
+In the Clip editor, **Opening title** puts your own title, and an optional
+subtitle, over the start of the Short. It is burned into the final MP4.
+
+1. Open the Clip editor, choose the project and the clip.
+2. Type the title (and a subtitle if you like). Leave it empty for no title;
+   untick "Show a title on this Short" to turn it off without losing the text.
+3. Pick a style (Gaming punch, Boxed headline, Cinema band, Clean), then change
+   anything: how long it shows (3 s by default), top / centre / bottom, font,
+   size, colours, outline, shadow, background, entry and exit animation,
+   capitals, an accent bar, and a logo (an image you own; PNG with a
+   transparent background looks best).
+4. The live preview on the right is a real frame of this Short, drawn by the
+   same renderer, with its captions. Drag the slider or press Entry, Middle,
+   Exit and After to see the animation and the moment it disappears.
+5. Save the title, approve the clip, and press "Render the final Short".
+
+ClipForge keeps the title clear of the captions, the PART label, the creator
+credit, faces and YouTube's own buttons and title area, shrinking or moving it
+if it must; the editor says when it did. It cannot see text or a HUD that is
+part of the gameplay itself, so choose the position there.
+
 ## Posting schedule and hooks
 
 - **Schedule** (Generated Shorts page): Shorts are uploaded as private with a

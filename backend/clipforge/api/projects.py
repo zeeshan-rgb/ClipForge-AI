@@ -441,6 +441,7 @@ def clip_to_dict(c: Clip) -> dict:
         "final": _final_view(c.final),
         "meta": c.meta,
         "story": c.story,
+        "title_overlay": c.title_overlay,
         "exported": c.exported,
         "youtube": {k: v for k, v in (c.youtube or {}).items() if k != "session"} or None,
         "export_blocker": export_blocker(c) if c.final else None,

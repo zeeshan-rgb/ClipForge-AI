@@ -71,6 +71,20 @@ request for 2 Shorts a day for US, UK, Australian and Indian viewers.
       07:30 and 21:30 IST (see README for why), category Entertainment.
 - [x] **Permissions page** (`outreach.py`, `gmail.py`): streamer permission
       requests from the owner's Gmail, replies tracked, approval by the owner.
+- [x] **Opening title** (`title_overlay.py`, `api/title.py`, Clip editor →
+      Opening title), added 2026-12-06: an optional title and subtitle on each
+      Short for its first 3 s (0.5–10 s). It has font, size, colours, outline,
+      shadow, a box or band behind it, an accent bar, top / centre / bottom,
+      entry (pop, fade, slide) and exit (fade, slide) animations, an optional
+      logo, and four presets. It is burned in by libass with the captions; the
+      logo is drawn by the frame compositor. It is placed clear of the captions,
+      the PART label, the credit, story items, YouTube's buttons and title area,
+      and faces where a spot exists; when it is moved or shrunk, the editor says
+      why. The live preview is a still from the same code as the render. Tested:
+      17 automated tests (including an end-to-end render), and finals rendered on
+      a facecam gaming composite, Tears of Steel and a third project, all
+      1080×1920 with matching sound and picture length. Not done: it does not see
+      a game's HUD or in-game text.
 - [ ] Audio re-check of uncertain caption words and hand correction (11.3/11.5).
 - [ ] Clip editor: start/end, zoom and framing adjustments, revisions (11.5).
 - [ ] Gaming HUD safe regions; scene understanding (11.2).

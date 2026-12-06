@@ -227,6 +227,42 @@ stage renders a 540×960 preview from the original video (framed as in section 5
 the captions burned in; one caption style per project keeps parts consistent,
 and changing it re-renders through the `caption` pipeline without re-cutting.
 
+### Opening title (added 2026-12-06)
+
+The owner's own words over the first seconds of a Short (`title_overlay.py`,
+`api/title.py`, Clip editor → Opening title). Per clip, stored in the new
+nullable column `clips.title_overlay`; an empty title or "off" means no title,
+and nothing else in the render changes.
+
+- **Drawn like the captions.** The title, subtitle, a full-width band and a
+  small accent bar are more events in the clip's ASS file (layers 5–7, above
+  captions and Story items), so libass draws them in the same pass. An
+  optional logo image cannot be drawn by ASS; the frame compositor blends it
+  in with the same opacity, offset and scale curves (`title_overlay.phase`).
+  No extra encode, no extra FFmpeg input.
+- **Timing.** From the first frame for `seconds` (default 3.0, 0.5–10, never
+  past the clip). Entry pop / fade / slide up / none (0.35 s), exit fade /
+  slide away / none (0.30 s); each is split into in, hold and out events that
+  join with no gap.
+- **Where it goes.** Top, centre or bottom, then checked against everything
+  else on screen during its seconds: the caption line (kept 64 px away, so the
+  title does not read as one more caption line), the PART label, the creator
+  credit, Story-mode items, faces (the same face samples and margin as the
+  captions), the area below 78% (YouTube's channel name and title) and the
+  top 18%. Above 40% down it may be 900 px wide; lower down it keeps to the
+  captions' centre 740 px, clear of YouTube's button column. A long title
+  wraps to three lines and then shrinks (to 60% at most) to fit its zone; it
+  moves to another zone only to get off a face or out of the way, and the
+  editor says when and why.
+- **Preview = render.** `pipelines._overlays` lays out captions, label,
+  credit, Story items and the title for both the render and the editor's live
+  preview (`pipelines.title_still`), which composes one frame with the real
+  compositor and burns the same ASS file with libass at the same clip time.
+
+What it cannot see: text and HUD burned into the gameplay itself (a game's
+own title cards, scoreboards, health bars). The owner picks the position
+there.
+
 ## 5. Framing and layouts
 
 - Face detection with OpenCV's YuNet model on the proxy at 2–5 fps; positions
@@ -574,7 +610,8 @@ previous files of the same clip.
 `projects`, `sources` (with rights fields), `jobs`, `job_stages`,
 `transcript_segments`, `moments` (candidates with sub-scores and reasons),
 `clips` (boundaries, layout, caption preset, music, status), `renders`,
-`qc_results`, `tracks`, `settings`. API keys are stored in a local `.env`
+`qc_results`, `tracks`, `settings`. Clips also carry `story` (Story mode) and
+`title_overlay` (the opening title, 2026-12-06). API keys are stored in a local `.env`
 file outside git, never in the database or the repo.
 
 ## 12. Frontend

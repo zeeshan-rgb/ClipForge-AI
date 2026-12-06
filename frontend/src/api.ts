@@ -660,6 +660,56 @@ export interface ApprovedStreamer {
   note: string
 }
 
+export interface TitleSpec {
+  enabled: boolean
+  text: string
+  subtitle: string
+  seconds: number
+  font: string
+  size: number
+  text_color: string
+  subtitle_color: string
+  outline: number
+  outline_color: string
+  shadow: number
+  background: 'none' | 'box' | 'band'
+  background_color: string
+  background_opacity: number
+  position: 'top' | 'centre' | 'bottom'
+  animation_in: 'pop' | 'fade' | 'slide' | 'none'
+  animation_out: 'fade' | 'slide' | 'none'
+  uppercase: boolean
+  accent_bar: boolean
+  logo: string | null
+}
+
+export interface TitlePlaced {
+  shown: boolean
+  seconds: number
+  requested: string
+  position: string
+  size: number
+  moved: string | null
+  face_share: number
+  overlaps: string[]
+  box: [number, number, number, number]
+}
+
+export interface TitleState {
+  title: TitleSpec
+  active: boolean
+  updated_at: string | null
+  in_preview: TitlePlaced | null
+  in_final: TitlePlaced | null
+  render_needed: boolean
+  length: number
+  defaults: TitleSpec
+  presets: Record<string, Partial<TitleSpec> & { label: string }>
+  fonts: string[]
+  logos: string[]
+  limits: { seconds: [number, number]; size: [number, number] }
+}
+
 export class ApiError extends Error {
   status: number
   constructor(message: string, status: number) {
@@ -757,6 +807,34 @@ export const api = {
   publishShort: (projectId: number, clipId: number, privacy: 'public' | 'unlisted' | 'private', title: string) =>
     post<Clip>(`/api/projects/${projectId}/clips/${clipId}/publish`, { privacy, title, confirm: true }),
   schedule: () => request<ScheduleStatus>('/api/schedule'),
+  title: (projectId: number, clipId: number) => request<TitleState>(`/api/projects/${projectId}/clips/${clipId}/title`),
+  saveTitle: (projectId: number, clipId: number, t: TitleSpec) =>
+    request<TitleState>(`/api/projects/${projectId}/clips/${clipId}/title`, { method: 'PUT', body: JSON.stringify(t) }),
+  titlePreview: async (projectId: number, clipId: number, t: TitleSpec, at: number): Promise<{ url: string; moved: string | null }> => {
+    const res = await fetch(`/api/projects/${projectId}/clips/${clipId}/title/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: t, at }),
+    })
+    if (!res.ok) {
+      const body: unknown = await res.json().catch(() => null)
+      const msg = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : `Preview failed (${res.status})`
+      throw new ApiError(msg, res.status)
+    }
+    return { url: URL.createObjectURL(await res.blob()), moved: res.headers.get('X-Title-Moved') }
+  },
+  uploadTitleLogo: async (projectId: number, file: File): Promise<{ logo: string; logos: string[] }> => {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await fetch(`/api/projects/${projectId}/title/logo`, { method: 'POST', body: form })
+    const body: unknown = await res.json().catch(() => null)
+    if (!res.ok) {
+      const msg = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : `Upload failed (${res.status})`
+      throw new ApiError(msg, res.status)
+    }
+    return body as { logo: string; logos: string[] }
+  },
+  titleLogoUrl: (projectId: number, name: string) => `/api/projects/${projectId}/title/logo/${encodeURIComponent(name)}`,
   story: (projectId: number, clipId: number) => request<Story>(`/api/projects/${projectId}/clips/${clipId}/story`),
   draftStory: (projectId: number, clipId: number) => post<Story>(`/api/projects/${projectId}/clips/${clipId}/story/draft`),
   saveStory: (projectId: number, clipId: number, s: unknown) =>
