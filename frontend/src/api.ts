@@ -187,10 +187,11 @@ export interface ProjectOptions {
 }
 
 export type MusicMode = 'auto' | 'off' | 'always'
-export type Layout = 'auto' | 'full' | 'facecam_inset' | 'reaction' | 'split'
+export type Layout = 'auto' | 'stacked' | 'full' | 'facecam_inset' | 'reaction' | 'split'
 
 export const LAYOUT_LABEL: Record<Layout, string> = {
   auto: 'Automatic',
+  stacked: 'Whole picture, stacked',
   full: 'Full screen',
   facecam_inset: 'Gameplay with facecam',
   reaction: 'Facecam reaction',
@@ -418,7 +419,7 @@ export interface ClipMusic {
   }
 }
 
-export type CaptionPreset = 'viral' | 'bold' | 'minimal' | 'gaming'
+export type CaptionPreset = 'viral' | 'bold' | 'minimal' | 'gaming' | 'reel'
 
 export interface CaptionStyle {
   preset: CaptionPreset

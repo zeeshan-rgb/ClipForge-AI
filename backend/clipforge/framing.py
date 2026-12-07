@@ -35,8 +35,9 @@ MIN_FACE_PX = 10  # at detection size: anything smaller is noise
 FACE_SCORE = 0.7
 FACECAM_SHARE = 0.35  # a facecam has a face in it at least this share of the time
 
-LAYOUTS = ("full", "facecam_inset", "reaction", "split")
+LAYOUTS = ("stacked", "full", "facecam_inset", "reaction", "split")
 LAYOUT_LABELS = {
+    "stacked": "Whole picture, stacked",
     "full": "Full screen",
     "facecam_inset": "Gameplay with facecam",
     "reaction": "Facecam reaction",
@@ -49,6 +50,15 @@ MAX_GAME_SHIFT = 0.15  # split screen: how far (share of the width) the gameplay
 INSET_W, INSET_TOP, INSET_MARGIN = 440, 230, 40
 REACTION_CENTRE = 0.40  # where the facecam sits in the reaction layout, as a share of the height
 TIGHT_ZOOM = 1.6  # reaction layout without a facecam: closer on the speaker's face
+# Stacked ("whole picture") layout, added 2026-12-07 after the owner's reference reel and faces cut
+# by split screen: nothing is cropped. The whole facecam sits in a bordered panel on top, the whole
+# landscape picture below it at full width, both over a blurred copy of the picture. From the top:
+# the facecam panel inside the top 18% (no text goes there but the PART label and credit), a row for
+# the opening title, the picture, then the captions (60% down) on the blur just under the picture.
+STACK_CAM_TOP, STACK_CAM_BOTTOM = 40, 330  # px: the facecam panel fits between these
+STACK_PICTURE_TOP = 480  # px: room above for the opening title (it starts at 18% of the height + 24)
+STACK_CAM_MAX_W = 760  # px: the facecam panel is never wider than this
+LANDSCAPE = 1.2  # width / height from which a source counts as landscape
 
 ZOOM_MAX = 1.15
 ZOOM_LEAD, ZOOM_RISE, ZOOM_HOLD, ZOOM_FALL = 0.4, 0.8, 1.5, 1.2  # seconds
@@ -398,14 +408,21 @@ def classify(samples: list[Sample], W: float, H: float, facecam: Box | None = No
                    "Faces were too small or too rare to follow, so the centre of the picture is kept.")
 
 
-def choose_layout(subject: Subject, requested: str | None) -> tuple[str, str]:
-    """The layout to use and why."""
+def choose_layout(subject: Subject, requested: str | None, landscape: bool = False) -> tuple[str, str]:
+    """The layout to use and why. Automatic uses the stacked layout for a landscape source."""
     if requested and requested != "auto":
         if requested in NEEDS_FACECAM and subject.kind != "facecam":
             return "full", f"“{LAYOUT_LABELS[requested]}” needs a facecam and none was found, so full screen is used."
         if requested == "reaction" and subject.kind == "none":
             return "full", "“Facecam reaction” needs a face and none was found, so full screen is used."
+        if requested == "stacked" and not landscape:
+            return "full", "“Whole picture, stacked” needs a landscape video, so full screen is used."
         return requested, f"You chose “{LAYOUT_LABELS[requested]}”."
+    if landscape:
+        if subject.kind == "facecam":
+            return "stacked", ("The whole picture is kept, nothing cropped: the streamer's facecam in a panel on "
+                               "top, the gameplay below at full width, over a blurred copy.")
+        return "stacked", "The whole picture is kept, nothing cropped, at full width over a blurred copy."
     if subject.kind == "facecam":
         return "split", "A facecam was found: the streamer goes on top and the gameplay below."
     if subject.kind == "face":
@@ -601,6 +618,8 @@ class FramePlan:
             fg = Box(0, OUT_H * REACTION_CENTRE - fg_h / 2, OUT_W, fg_h)
             return [(cam.within_aspect(OUT_W / OUT_H), full, "bg"),
                     (cam.zoomed(self.zoom_factor(t)).inside(W, H), fg, "cam")]
+        if self.layout == "stacked" and W / H >= LANDSCAPE:
+            return stacked_regions(W, H, cam)
         base = TIGHT_ZOOM if self.layout == "reaction" else 1.0
         return [(self._vertical_crop(t, base), full, "main")]
 
@@ -639,13 +658,26 @@ class FramePlan:
                          zoom=bool(d.get("zoom", True)), follow=bool(d.get("follow", False)))
 
 
+def stacked_regions(W: float, H: float, cam: Box | None) -> list[tuple[Box, Box, str]]:
+    """The stacked layout: blurred backdrop, then the whole picture, then the whole facecam above it."""
+    whole = Box(0, 0, W, H)
+    pic = Box(0, STACK_PICTURE_TOP, OUT_W, OUT_W * H / W)
+    regions = [(whole.within_aspect(OUT_W / OUT_H), Box(0, 0, OUT_W, OUT_H), "bg"), (whole, pic, "main")]
+    if cam is not None:
+        room = STACK_CAM_BOTTOM - STACK_CAM_TOP
+        h = min(room, STACK_CAM_MAX_W * cam.h / cam.w)
+        w = h * cam.w / cam.h
+        regions.append((cam, Box((OUT_W - w) / 2, STACK_CAM_TOP + (room - h) / 2, w, h), "cam"))
+    return regions
+
+
 def plan_clip(
     samples: list[Sample], src_w: int, src_h: int, requested: str | None, anchor: float | None,
     cuts: list[float], zoom: bool = True, facecam: Box | None = None, video_checked: bool = False,
 ) -> tuple[FramePlan, Subject, str]:
     """The framing for one clip from its face samples: layout, camera path and zoom."""
     subject = classify(samples, src_w, src_h, facecam, video_checked)
-    layout, reason = choose_layout(subject, requested)
+    layout, reason = choose_layout(subject, requested, src_w / max(src_h, 1) >= LANDSCAPE)
     follow = layout in ("full", "reaction") and subject.kind == "face"
     path = camera_path(samples, src_w, src_h, follow, cuts)
     return FramePlan(layout, src_w, src_h, path, subject.facecam, anchor, zoom, follow), subject, reason

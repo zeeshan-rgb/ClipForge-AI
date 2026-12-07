@@ -155,7 +155,7 @@ function FramingPanel({ project, clip, busy }: { project: Project; clip: Clip; b
         onChange={(e) => choose.mutate(e.target.value as Layout)}
       >
         <option value="auto">Project setting ({LAYOUT_LABEL[project.options.layout]})</option>
-        {(['full', 'split', 'facecam_inset', 'reaction'] as Layout[]).map((l) => (
+        {(['stacked', 'full', 'split', 'facecam_inset', 'reaction'] as Layout[]).map((l) => (
           <option key={l} value={l}>
             {LAYOUT_LABEL[l]}
           </option>

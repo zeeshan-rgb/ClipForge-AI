@@ -265,6 +265,21 @@ there.
 
 ## 5. Framing and layouts
 
+**Stacked layout (added 2026-12-07).** The owner's reference reel and a report
+that faces were being cut led to a layout that crops nothing:
+`framing.stacked_regions`. Bottom to top in drawing order: a blurred, dimmed
+copy of the picture fills the frame (role `bg`); the whole landscape picture
+at full width from 480 px down (it ends near 57%, so captions at 60% sit on
+the blur under it); the whole facecam box, aspect kept, in a white-bordered
+panel between 40 and 330 px (inside the top 18%, where only the PART label
+and credit go), at most 760 px wide. The opening title's top row (18% + 24 px)
+falls between the panel and the picture. Automatic chooses it for any source
+at least 1.2 times wider than tall; an upright source asked for it falls back
+to full screen. No camera path or zoom is used, so nothing is cut. Cause of
+the cut faces, measured on the owner's "Mr Beast Gaming" project: its
+"facecam" box was 797×964 px, and split screen filled its 1080×768 panel from
+the middle 59% of that box, cutting heads and chins.
+
 - Face detection with OpenCV's YuNet model on the proxy at 2–5 fps; positions
   are smoothed into a crop path so the frame glides rather than jitters.
 - For gaming sources, a facecam detector looks for a face that stays inside a

@@ -101,6 +101,38 @@ Limits:
 - The Instagram reference reel asked for style matching was login-gated, so
   no style was copied from it.
 
+## 2026-12-07: Whole picture, stacked layout; AI models
+
+- **Faces were cut** in the owner's "Mr Beast Gaming" Shorts. Its detected
+  "facecam" was a 797×964 px box, and split screen filled a wide panel from
+  the middle 59% of it. The reference reel (viewed publicly on Instagram
+  without signing in; nothing downloaded) crops nothing. So a new layout,
+  **Whole picture, stacked**, keeps the whole facecam in a panel on top and
+  the whole picture below at full width, over a blurred copy, with captions
+  on the blur. It is now the automatic choice for landscape videos. Split
+  screen and the other layouts can still be chosen. "Reel" caption and title
+  presets match the reel's plain look.
+- **The AI stopped answering**: Antigravity dropped `claude-sonnet-4-6` and
+  the Gemini 3.8 tiers. The defaults are now `gemini-4-hydrogen-high` and
+  `-medium` (both answered live), with a fallback to the tool's own list.
+- Checked: frames of the owner's project rendered before and after the
+  change; 570 backend tests pass; the dashboard builds. Not yet rendered as a
+  full final Short in the new layout on the owner's project.
+- Limit: when a "facecam" box is tall (as in that project), the top panel is
+  small (240×290 px), because it must stay inside the top 18%.
+- Rendered as a final Short (clip rank 6, on a copy of the project's data):
+  stacked layout, Reel captions and title, all checks passed (score 92; the
+  only warning is no narration of the owner's own).
+- **ClipForge's own AGY sign-in** (`CLIPFORGE_AGY_HOME`, `clipforge-agy.cmd`),
+  so moment picking can use a different account (the owner's AI Plus) from
+  other tools on the PC (Pro). AGY normally keeps one sign-in per Windows user
+  in Credential Manager. Run as an SSH session, it keeps the sign-in in a file
+  under its home folder instead, so ClipForge runs it that way with its own
+  home in `data\agy_home`. Checked: under that folder AGY reports "not signed
+  in" while the shared sign-in still shows the Pro account; 55 AI tests pass,
+  with one new test. Not yet checked: a real moment pick after the owner signs
+  in. This relies on AGY's SSH behaviour, which a future AGY update could change.
+
 ## Next
 
 Phase 11 (Creator Studio) is planned in [PHASE11_PLAN.md](PHASE11_PLAN.md)
@@ -171,9 +203,13 @@ understanding) is next; the rest is not started.
 
 ## Known limits
 
-- The AI that picks moments is `claude-sonnet-4-6` through the owner's
-  Antigravity sign-in, because the Gemini tiers there returned empty replies
-  or timed out. The Gemini API-key route is written but has never been run.
+- The AI that picks moments runs through the owner's Antigravity sign-in. On
+  2026-12-06 Antigravity dropped `claude-sonnet-4-6` and the Gemini 3.8 tiers,
+  so every "Find the best moments" stage failed ("not recognized as a known
+  model"). The defaults are now `gemini-4-hydrogen-high` then `-medium` (both
+  answered a live test), and if the tool stops offering the configured models,
+  ClipForge falls back to the list `agy models` gives. The Gemini API-key
+  route is written but has never been run.
 - The AI sees still frames, not moving video or sound. Each call carries about
   28,000 tokens of fixed overhead.
 - No speaker identification; who is talking is inferred from timing.

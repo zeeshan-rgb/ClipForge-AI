@@ -85,6 +85,13 @@ request for 2 Shorts a day for US, UK, Australian and Indian viewers.
       a facecam gaming composite, Tears of Steel and a third project, all
       1080×1920 with matching sound and picture length. Not done: it does not see
       a game's HUD or in-game text.
+- [x] **Whole picture, stacked layout** (`framing.stacked_regions`), added
+      2026-12-07 after the owner's reference reel and faces cut by split
+      screen: the whole facecam on top, the whole landscape picture below at
+      full width, a blurred copy behind, captions on the blur. The automatic
+      choice for landscape videos. "Reel" caption style and title preset go
+      with it. Checked on frames of the owner's Mr Beast Gaming project, where
+      split screen had cut heads and chins; tests check nothing is cropped.
 - [ ] Audio re-check of uncertain caption words and hand correction (11.3/11.5).
 - [ ] Clip editor: start/end, zoom and framing adjustments, revisions (11.5).
 - [ ] Gaming HUD safe regions; scene understanding (11.2).

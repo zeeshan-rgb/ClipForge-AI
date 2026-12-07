@@ -77,6 +77,11 @@ Options: `--port 9000`, `--no-browser`, `--data-dir <folder>`.
 - Picking needs an AI provider: the Antigravity command-line tool, signed in,
   or a Gemini API key in `.env`. Without one the video, timeline and
   transcript are still produced and the project says why moments are missing.
+  ClipForge can have its own Antigravity sign-in, separate from other tools on
+  the PC: set `CLIPFORGE_AGY_HOME` in `.env` (for example
+  `D:\Youtube automation\ClipForge-AI\data\agy_home`), run `clipforge-agy.cmd`
+  once and sign in on Google's page, then restart ClipForge.
+  `clipforge-agy.cmd usage` shows that account's quota.
 - Each selected moment is cut into a clip by the Smart Duration engine. You
   choose a target length (15, 20, 30, 35, 45, 60, 90 seconds or your own) and
   a mode: Strict (never longer), Smart (a little over or under so a sentence
@@ -120,11 +125,17 @@ Options: `--port 9000`, `--no-browser`, `--data-dir <folder>`.
   until a matching licensed track is added.
 - Vertical framing. Faces are found in every clip on this computer (no AI).
   A streamer's facecam is recognised once for the whole video, and its box is
-  lined up with the overlay's edges. Layouts: full screen following the
-  speaker's face, split screen (streamer on top, gameplay below), gameplay
-  with the facecam in a corner, or a facecam reaction. Automatic picks split
-  screen when there is a facecam and full screen otherwise; each clip can be
-  changed in the Clip editor. The camera glides after the face, cuts with the
+  lined up with the overlay's edges. Layouts: whole picture, stacked (nothing
+  cropped: the whole facecam in a bordered panel on top, the whole landscape
+  picture below it at full width, both over a blurred copy, captions on the
+  blur under the picture), full screen following the speaker's face, split
+  screen (streamer on top, gameplay below), gameplay with the facecam in a
+  corner, or a facecam reaction. Automatic picks the stacked layout for a
+  landscape video (since 2026-12-07; split screen and full screen crop, and
+  could cut faces) and full screen for an upright one; each clip can be
+  changed in the Clip editor. The "Reel" caption style (plain white lines,
+  shouted words in yellow) and "Reel" title preset (one small yellow line)
+  go with it. The camera glides after the face, cuts with the
   scene, and pushes in slowly on the key moment. Captions move up or down if
   they would cover a face, and connected parts get a "PART 1/2" label for
   their first seconds, placed clear of faces and captions. Each clip says

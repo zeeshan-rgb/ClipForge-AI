@@ -95,6 +95,11 @@ PRESETS: dict[str, dict[str, Any]] = {
     "clean": {"label": "Clean", "font": "Poppins SemiBold", "size": 76, "text_color": "#FFFFFF",
               "subtitle_color": "#D9D9D9", "outline": 0, "shadow": 5, "background": "none",
               "animation_in": "fade", "animation_out": "fade", "uppercase": False, "accent_bar": False},
+    # The owner's reference reel (2026-12-07): one small yellow line in capitals on the backdrop.
+    "reel": {"label": "Reel", "font": "Montserrat ExtraBold", "size": 60, "text_color": "#FFE11A",
+             "subtitle_color": "#FFFFFF", "outline": 0, "outline_color": "#000000", "shadow": 3,
+             "background": "none", "animation_in": "fade", "animation_out": "fade", "uppercase": True,
+             "accent_bar": False},
 }
 
 

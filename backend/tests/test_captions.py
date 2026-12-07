@@ -319,7 +319,7 @@ def test_every_clip_gets_captions_and_a_vertical_preview(client, settings, sampl
     assert [ln["text"] for ln in captions["lines"]] == ["HELLO CHAT."]
     assert captions["style"]["preset"] == "viral" and captions["moved"] is None
     assert captions["position"] == cap.DEFAULT_POSITION == 60
-    assert clip["framing"]["layout"] == "full" and clip["framing"]["subject"]["kind"] == "none"
+    assert clip["framing"]["layout"] == "stacked" and clip["framing"]["subject"]["kind"] == "none"
 
     vertical = client.get(f"/api/projects/{project['id']}/clips/{clip['id']}/vertical")
     assert vertical.status_code == 200 and vertical.headers["content-type"] == "video/mp4"
@@ -358,7 +358,7 @@ def test_bad_caption_styles_are_refused_by_the_api(client):
 
 def test_presets_and_fonts_are_served(client):
     data = client.get("/api/captions/presets").json()
-    assert [p["name"] for p in data["presets"]] == ["viral", "bold", "minimal", "gaming"]
+    assert [p["name"] for p in data["presets"]] == ["viral", "bold", "minimal", "gaming", "reel"]
     assert data["presets"][0]["label"] == "Viral Highlight"
     font = client.get("/api/fonts/Montserrat-ExtraBold.ttf")
     assert font.status_code == 200 and len(font.content) > 100_000

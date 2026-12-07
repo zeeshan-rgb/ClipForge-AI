@@ -51,7 +51,7 @@ FONTS = {
 _WIDTH = {"Montserrat ExtraBold": (0.50, 0.41), "Montserrat Black": (0.52, 0.43),
           "Anton": (0.29, 0.26), "Poppins SemiBold": (0.40, 0.33)}
 
-PresetName = Literal["viral", "bold", "minimal", "gaming"]
+PresetName = Literal["viral", "bold", "minimal", "gaming", "reel"]
 
 
 @dataclass(frozen=True)
@@ -86,9 +86,14 @@ PRESETS: dict[str, dict[str, Any]] = {
     "gaming": dict(font="Montserrat Black", size=92, text_color="#FFFFFF", highlight_color="#FFE11A",
                    emphasis_color="#FF3B30", outline=7, shadow=3, position=DEFAULT_POSITION, uppercase=True,
                    words_per_line=3, animation="pop", speed=1.3),
+    # The owner's reference reel (2026-12-07): plain white sentence-case lines on the blurred
+    # backdrop under the picture, no outline, a soft shadow; shouted words in yellow.
+    "reel": dict(font="Montserrat ExtraBold", size=66, text_color="#FFFFFF", highlight_color="#FFFFFF",
+                 emphasis_color="#FFE11A", outline=0, shadow=3, position=DEFAULT_POSITION, uppercase=False,
+                 words_per_line=5, animation="none", speed=1.0),
 }
 PRESET_LABELS = {
-    "viral": "Viral Highlight", "bold": "Bold Emphasis", "minimal": "Minimal Professional", "gaming": "Gaming",
+    "viral": "Viral Highlight", "bold": "Bold Emphasis", "minimal": "Minimal Professional", "gaming": "Gaming", "reel": "Reel (plain, under the picture)",
 }
 
 

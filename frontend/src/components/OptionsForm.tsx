@@ -352,6 +352,7 @@ export function OptionsForm({
             <option value="bold">Bold Emphasis</option>
             <option value="minimal">Minimal Professional</option>
             <option value="gaming">Gaming</option>
+            <option value="reel">Reel (plain, under the picture)</option>
             <option value="off">No captions</option>
           </select>
           <p className="hint">Fine-tune colours, size and position later in the Clip editor.</p>
@@ -416,7 +417,10 @@ export function OptionsForm({
               value={value.layout}
               onChange={(e) => set('layout', e.target.value as Layout)}
             >
-              <option value="auto">Automatic: split screen with a facecam, otherwise follow the speaker</option>
+              <option value="auto">
+                Automatic: whole picture, stacked, for landscape videos; otherwise follow the speaker
+              </option>
+              <option value="stacked">Whole picture, stacked: facecam on top, the full picture below, nothing cut</option>
               <option value="full">Full screen, following the speaker's face</option>
               <option value="split">Split screen: streamer on top, gameplay below</option>
               <option value="facecam_inset">Gameplay with the facecam in a corner</option>

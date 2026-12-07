@@ -20,7 +20,7 @@ CATEGORIES = [
 ]
 
 RightsStatus = Literal["own", "licensed", "creator_permission", "unverified"]
-Layout = Literal["auto", "full", "facecam_inset", "reaction", "split"]
+Layout = Literal["auto", "stacked", "full", "facecam_inset", "reaction", "split"]
 
 
 class ProjectOptions(BaseModel):

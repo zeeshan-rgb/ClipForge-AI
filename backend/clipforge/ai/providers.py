@@ -31,10 +31,11 @@ _AGY_PROMPT = (
 )
 
 
-def run_cli(cmd: list[str], cwd: Path, timeout: float, check: Callable[[], None] | None) -> tuple[int, str]:
+def run_cli(cmd: list[str], cwd: Path, timeout: float, check: Callable[[], None] | None,
+            env: dict[str, str] | None = None) -> tuple[int, str]:
     """Run a command, polling `check` so a cancelled job stops the wait."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        proc = subprocess.Popen(cmd, cwd=str(cwd), stdout=out, stderr=err, creationflags=_NO_WINDOW)
+        proc = subprocess.Popen(cmd, cwd=str(cwd), stdout=out, stderr=err, creationflags=_NO_WINDOW, env=env)
         deadline = time.monotonic() + timeout
         try:
             while proc.poll() is None:
@@ -69,6 +70,12 @@ class AgyReasoner:
         self._timeout = settings.ai_timeout_seconds
         self._tmp = settings.tmp_dir
         self._working: str | None = None  # the model that answered last time
+        self._offered_cache: list[str] | None = None
+        # ClipForge's own sign-in, when set (see agy_env); otherwise the PC's shared one.
+        self._run_kw: dict = {}
+        if settings.agy_home:
+            Path(settings.agy_home).mkdir(parents=True, exist_ok=True)
+            self._run_kw = {"env": agy_env(Path(settings.agy_home))}
         self.name = f"agy:{self._models[0]}"
 
     def ask_json(
@@ -88,19 +95,45 @@ class AgyReasoner:
 
             order = ([self._working] if self._working else []) + [m for m in self._models if m != self._working]
             problems: list[str] = []
-            for model in order:
+            unknown = 0  # models the tool says it does not offer
+            tried: set[str] = set()
+            while order:
+                model = order.pop(0)
+                tried.add(model)
                 try:
                     result = self._ask(model, work, check)
                 except AIError as exc:
                     problems.append(f"{model}: {exc}")
                     log.warning("AI model %s failed: %s", model, exc)
+                    if UNKNOWN_MODEL in str(exc):
+                        unknown += 1
+                    if not order and unknown:
+                        # The tool's model list changed (it has before): use what it offers now.
+                        order = [m for m in self._offered(check) if m not in tried]
+                        if order:
+                            log.warning("AI models %s are not offered; trying %s", ", ".join(sorted(tried)),
+                                        ", ".join(order))
+                        unknown = 0
                     continue
                 self._working = model
                 self.name = f"agy:{model}"
                 return result
+            if self._run_kw and any(NOT_SIGNED_IN in p for p in problems):
+                problems.append("ClipForge's own AGY sign-in is missing: run clipforge-agy.cmd and sign in")
             raise AIError("No AI model answered. " + " | ".join(problems))
         finally:
             shutil.rmtree(work, ignore_errors=True)
+
+    def _offered(self, check: Callable[[], None] | None) -> list[str]:
+        """The models the tool offers now (`agy models`), steadiest first."""
+        if self._offered_cache is None:
+            try:
+                code, stdout = run_cli([self._exe, "models"], self._tmp, 60, check, **self._run_kw)
+            except AIError as exc:
+                log.warning("Could not list the AI tool's models: %s", exc)
+                return []
+            self._offered_cache = offered_models(stdout) if code == 0 else []
+        return list(self._offered_cache)
 
     def _ask(self, model: str, work: Path, check: Callable[[], None] | None) -> dict[str, Any]:
         cmd = [
@@ -109,8 +142,39 @@ class AgyReasoner:
             "--print-timeout", f"{self._timeout}s",
         ]
         started = time.monotonic()
-        code, stdout = run_cli(cmd, work, self._timeout + 30, check)
+        code, stdout = run_cli(cmd, work, self._timeout + 30, check, **self._run_kw)
         return parse_agy_output(stdout, code, model, time.monotonic() - started)
+
+
+UNKNOWN_MODEL = "is not recognized as a known model"
+NOT_SIGNED_IN = "not logged into Antigravity"
+
+
+def agy_env(home: Path) -> dict[str, str]:
+    """Environment for running AGY with its own sign-in kept in `home`.
+
+    AGY normally keeps one sign-in per Windows user in Credential Manager. In an SSH
+    session it skips Credential Manager and keeps the sign-in in a private file under
+    its home folder instead, so marking the run as SSH and pointing its home at
+    `home` gives ClipForge a separate account. clipforge-agy.cmd sets the same values
+    for signing in; keep the two in step."""
+    import os
+
+    env = dict(os.environ)
+    env.update({"USERPROFILE": str(home), "HOME": str(home),
+                "SSH_CONNECTION": "127.0.0.1 50000 127.0.0.1 22", "SSH_CLIENT": "127.0.0.1 50000 22",
+                "SSH_TTY": "/dev/pts/0"})
+    return env
+
+
+def offered_models(listing: str) -> list[str]:
+    """Model ids from `agy models` output (one "id<TAB>name" per line).
+
+    The top and bottom tiers ("xhigh", "low") go last: the first is slow, the
+    second weaker at picking moments."""
+    ids = [line.split("\t", 1)[0].strip() for line in listing.splitlines() if "\t" in line]
+    ids = [i for i in ids if i and " " not in i]
+    return sorted(ids, key=lambda i: i.endswith(("-xhigh", "-low")))
 
 
 def parse_agy_output(stdout: str, code: int, model: str = "", seconds: float = 0.0) -> dict[str, Any]:

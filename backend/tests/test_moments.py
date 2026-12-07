@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 from fastapi.testclient import TestClient
@@ -536,6 +537,100 @@ def test_all_models_failing_is_one_clear_error(settings, tmp_path, monkeypatch):
     settings.agy_models = "model-a,model-b"
     monkeypatch.setattr(providers, "run_cli", lambda *a, **k: (3, json.dumps({"status": "ERROR", "error": "503"})))
     with pytest.raises(AIError, match="No AI model answered.*model-a.*model-b"):
+        AgyReasoner(settings).ask_json("t", {})
+
+
+LISTING = (
+    "Fetching available models...\n"
+    "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n"
+    "gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n"
+    "gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\n"
+    "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n"
+)
+
+
+def test_offered_models_are_read_from_the_listing_steadiest_first():
+    assert providers.offered_models(LISTING) == [
+        "gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-low"]
+    assert providers.offered_models("Fetching available models...\n") == []
+
+
+def test_models_the_tool_no_longer_offers_fall_back_to_its_own_list(settings, tmp_path, monkeypatch):
+    """The 2026-12-06 failure: the configured names were dropped by the tool."""
+    exe = tmp_path / "agy.exe"
+    exe.write_bytes(b"")
+    settings.agy_path = str(exe)
+    settings.agy_models = "claude-sonnet-4-6,gemini-3.8-flash-medium"
+    used: list[str] = []
+
+    def fake_run(cmd, cwd, timeout, check):
+        if cmd[1:] == ["models"]:
+            used.append("<list>")
+            return 0, LISTING
+        model = cmd[cmd.index("--model") + 1]
+        used.append(model)
+        if not model.startswith("gemini-4-hydrogen"):
+            return 1, json.dumps({"status": "ERROR", "error": (
+                f'invalid model selection (--model "{model}" --effort ""): model {model} '
+                "is not recognized as a known model or custom model in settings")})
+        return 0, json.dumps({"status": "SUCCESS", "structured_output": {"ok": model}})
+
+    monkeypatch.setattr(providers, "run_cli", fake_run)
+    reasoner = AgyReasoner(settings)
+    assert reasoner.ask_json("t", {}) == {"ok": "gemini-4-hydrogen-high"}
+    assert used == ["claude-sonnet-4-6", "gemini-3.8-flash-medium", "<list>", "gemini-4-hydrogen-high"]
+    assert reasoner.name == "agy:gemini-4-hydrogen-high"
+    assert reasoner.ask_json("again", {}) == {"ok": "gemini-4-hydrogen-high"}
+    assert used[-1] == "gemini-4-hydrogen-high", "the model that worked is used straight away next time"
+
+
+def test_other_failures_do_not_switch_to_unlisted_models(settings, tmp_path, monkeypatch):
+    exe = tmp_path / "agy.exe"
+    exe.write_bytes(b"")
+    settings.agy_path = str(exe)
+    settings.agy_models = "model-a"
+    cmds: list[list[str]] = []
+
+    def fake_run(cmd, cwd, timeout, check):
+        cmds.append(cmd)
+        return 3, json.dumps({"status": "ERROR", "error": "No capacity available"})
+
+    monkeypatch.setattr(providers, "run_cli", fake_run)
+    with pytest.raises(AIError, match="No capacity"):
+        AgyReasoner(settings).ask_json("t", {})
+    assert all(c[1:] != ["models"] for c in cmds)
+
+
+def test_clipforge_can_use_its_own_agy_sign_in(settings, tmp_path, monkeypatch):
+    """CLIPFORGE_AGY_HOME: AGY runs with its own home and file-kept sign-in, not the PC's shared one."""
+    exe = tmp_path / "agy.exe"
+    exe.write_bytes(b"")
+    settings.agy_path = str(exe)
+    settings.agy_models = "model-a"
+    envs: list[dict | None] = []
+
+    def fake_run(cmd, cwd, timeout, check, env=None):
+        envs.append(env)
+        return 0, json.dumps({"status": "SUCCESS", "structured_output": {"ok": True}})
+
+    monkeypatch.setattr(providers, "run_cli", fake_run)
+    assert AgyReasoner(settings).ask_json("t", {}) == {"ok": True}
+    assert envs == [None], "without the setting, the shared sign-in is used as before"
+
+    home = tmp_path / "agy_home"
+    settings.agy_home = home
+    assert AgyReasoner(settings).ask_json("t", {}) == {"ok": True}
+    env = envs[-1]
+    assert home.is_dir()
+    assert env["USERPROFILE"] == env["HOME"] == str(home)
+    assert env["SSH_CONNECTION"] and env["SSH_TTY"], "marks the run so AGY keeps its sign-in in a file"
+    assert env.get("PATH") == os.environ.get("PATH"), "the rest of the environment is kept"
+
+    def not_signed_in(cmd, cwd, timeout, check, env=None):
+        return 1, json.dumps({"status": "ERROR", "error": "error getting token source: You are not logged into Antigravity."})
+
+    monkeypatch.setattr(providers, "run_cli", not_signed_in)
+    with pytest.raises(AIError, match="run clipforge-agy.cmd"):
         AgyReasoner(settings).ask_json("t", {})
 
 
