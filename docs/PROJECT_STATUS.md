@@ -1,6 +1,6 @@
 # ClipForge AI — Project status
 
-Updated 2026-12-06 (opening title); phases as of Phase 9. Detail for each phase is in
+Updated 2026-12-08 (Watch benchmark fixes); phases as of Phase 9. Detail for each phase is in
 [ROADMAP.md](ROADMAP.md); feature items are in [TASKS.md](TASKS.md).
 
 ## Where it stands
@@ -132,6 +132,42 @@ Limits:
   in" while the shared sign-in still shows the Pro account; 55 AI tests pass,
   with one new test. Not yet checked: a real moment pick after the owner signs
   in. This relies on AGY's SSH behaviour, which a future AGY update could change.
+
+## 2026-12-08: Fixes from the Watch benchmark
+
+A benchmark against the Watch skill on the Mr Beast Gaming video found five
+ClipForge problems; the owner asked for all five to be fixed. Watch itself is
+not part of ClipForge.
+
+- **"$100" / ",000" on two caption lines.** The speech model gives some numbers
+  as two pieces; touching pieces (",000", ".5", "%") are now one caption word.
+- **Shouts with no captions** ("$100! $100! Woo!"). The speech model writes
+  nothing there, with or without its speech filter; asked again on just that
+  stretch it invented "Wait a sec" four times, so no words are guessed. Its
+  speech detector does hear the voice, and only there (1:05.6–1:08.5 in the
+  whole 100 s video), so those stretches are recorded with the transcript and
+  the caption check flags them in the clip for the owner to judge.
+- **Smart Duration ran a clip into the narrator's next line.** The speech
+  model's own line breaks are now kept: a line end, a pause of 0.3 s or more
+  and a capital letter end a sentence, and a clip loses points for ending on
+  a line that opens with "And", "So" or "But" and has no full stop.
+- **The stacked layout's facecam panel showed a slice of a cut-away shot**
+  (a tank, the cake room). It is now hidden while nobody is in the facecam
+  for a second or more; faces in the other shot do not count.
+- **The picture check missed a one-second cut-away and an ELIMINATED banner.**
+  Its sheet now has twelve frames instead of six, some taken just after each
+  scene cut, with their times; the AI is also asked for the on-screen text.
+- Checked: the three benchmark moments re-cut and rendered by ClipForge's own
+  stages with no hand edits (a copy of the data, `D:\tmp\cf_fix_render`). All
+  three are valid and pass: A 23.5–42.7 s (score 92), B 53.0–74.3 s (84, the
+  missing-captions warning), C 71.1–90.2 s (92). Before, B had dropped its
+  set-up and C ran to the end of the video. Frames show "$100,000" on one
+  line and no panel during the tank and cake shots. New sheets show the
+  ELIMINATED banner and the cake scene. 15 new tests; all 586 backend tests
+  pass (11 min 50 s).
+- Not checked: a new AI moment pick with the twelve-frame sheet (no AI call
+  was made), and the speech-detector step on a long video (it runs on each
+  ten-minute chunk; on this 100 s video it took 1.2 s).
 
 ## Next
 

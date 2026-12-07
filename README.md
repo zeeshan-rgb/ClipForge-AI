@@ -87,7 +87,10 @@ Options: `--port 9000`, `--no-browser`, `--data-dir <folder>`.
   a mode: Strict (never longer), Smart (a little over or under so a sentence
   can finish) or Flexible (as long as the moment needs). A clip always starts
   at the beginning of a sentence and ends after a finished one; if nothing
-  complete fits, it says so instead of cutting a sentence. Long moments can
+  complete fits, it says so instead of cutting a sentence. Where the speech
+  model left out a full stop, its own line break followed by a short pause
+  and a capital letter counts as one, and a clip does not end on a line that
+  opens a new thought ("And in the final hours"). Long moments can
   be split into connected Part 1 / Part 2 clips at finished sentences.
 - Every clip has a plain preview, its target against actual length with the
   reason for any difference, a list of checks it passed, and Approve / Reject
@@ -102,7 +105,11 @@ Options: `--port 9000`, `--no-browser`, `--data-dir <folder>`.
   animation speed for the whole project, so connected parts match, and
   re-renders the previews. Each clip shows whether its captions passed the
   timing and placement checks, and which words the speech model was unsure
-  of; those are shown as heard, never guessed.
+  of; those are shown as heard, never guessed. Where a voice can be heard
+  but the speech model wrote no words (shouting over game sound, people
+  talking at once), the clip's caption check says when, so you can listen
+  and decide; no words are invented for it. A number the speech model wrote
+  in two pieces ("$100" and ",000") is shown as one word.
 - Captions sit just below the middle of the Short (60% down) by default, in
   the centre of the width. They stay clear of YouTube's own controls: the
   like, comment and share buttons on the right, and the channel name and title
@@ -128,7 +135,9 @@ Options: `--port 9000`, `--no-browser`, `--data-dir <folder>`.
   lined up with the overlay's edges. Layouts: whole picture, stacked (nothing
   cropped: the whole facecam in a bordered panel on top, the whole landscape
   picture below it at full width, both over a blurred copy, captions on the
-  blur under the picture), full screen following the speaker's face, split
+  blur under the picture; the facecam panel is hidden while the video cuts
+  away to another shot and nobody is in the facecam), full screen following
+  the speaker's face, split
   screen (streamer on top, gameplay below), gameplay with the facecam in a
   corner, or a facecam reaction. Automatic picks the stacked layout for a
   landscape video (since 2026-12-07; split screen and full screen crop, and

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import shutil
 import tempfile
@@ -32,6 +33,7 @@ from .analysis.transcript import (
     read_audio,
     tighten,
     transcribe_span,
+    unworded,
 )
 from .analysis.video_signals import analyse_video
 from .ingest import PLATFORM_LABELS, IngestRefused, source_for
@@ -43,7 +45,8 @@ from . import youtube as yt
 from .ai.base import AIError
 from . import story as story_mod
 from . import title_overlay as title_mod
-from .captions import build_captions, clip_words, credit_tag_text, label_size, part_label_text, tag_size, to_ass
+from .captions import (build_captions, clip_words, credit_tag_text, label_size, part_label_text, tag_size, to_ass,
+                       unworded_check)
 from .duration import ClipPlan, Context, DurationSettings, Word, plan_moment
 from .framing import (
     LAYOUT_LABELS,
@@ -107,6 +110,8 @@ from .moments import Line, clean_weights, detect_moments
 from .moments import select as pick_selected
 from .rights import download_blocker, write_rights_file
 
+
+log = logging.getLogger("clipforge.pipelines")
 
 def default_link_title(kind: str) -> str:
     """Placeholder name for a link project until the platform tells us the real title."""
@@ -371,6 +376,7 @@ def _transcript(ctx: StageContext) -> dict:
                 rows, heard = transcribe_span(transcriber, audio, a, b, language, tick, total, loudness, hop, split)
                 language = language or heard
                 rows = tighten(rows, silences)
+                missed = _unworded_speech(transcriber, audio, a, b, rows)
                 with ctx.session() as s:
                     project = s.get(Project, ctx.project_id)
                     s.add_all(
@@ -382,6 +388,7 @@ def _transcript(ctx: StageContext) -> dict:
                     state = {
                         "plan": [list(c) for c in plan], "chunks_done": i + 1, "lines": lines,
                         "language": language, "model": transcriber.name, "done": i + 1 == len(plan),
+                        "unworded": list(state.get("unworded") or []) + missed,
                     }
                     # the chunk's lines and the "chunk finished" mark are saved together
                     project.analysis = {**(project.analysis or {}), "transcript": state}
@@ -399,6 +406,22 @@ def _transcript(ctx: StageContext) -> dict:
     lines = int(state.get("lines", 0))
     ctx.report(1.0, f"{lines} spoken lines" + (f", language: {language}" if language else ""))
     return {"lines": lines, "language": language}
+
+
+def _unworded_speech(transcriber, audio: str, a: float, b: float, rows: list[dict]) -> list[list[float]]:
+    """Stretches of [a, b] where a voice is heard but the speech model wrote no words (see `unworded`).
+
+    Only a check: if it cannot run (a stand-in model, low memory), the transcript is kept without it.
+    """
+    heard_speech = getattr(transcriber, "heard_speech", None)
+    if not callable(heard_speech):
+        return []
+    try:
+        return unworded(heard_speech(read_audio(audio, a, b), a), rows)
+    except Exception as exc:  # noqa: BLE001 - the transcript itself is fine
+        reason = str(exc)
+    log.warning("Could not check %.0f-%.0f s for speech without words: %s", a, b, reason)
+    return []
 
 
 WEIGHTS_KEY = "score_weights"
@@ -450,6 +473,7 @@ def _moments(ctx: StageContext) -> dict:
         lines=lines, events=events, duration=duration, proxy=proxy, options=options, weights=weights,
         work_dir=ctx.settings.project_dir(ctx.project_id) / "sheets",
         report=ctx.report, check=ctx.check, motion=motion, motion_hop=motion_hop, measure=measure,
+        cuts=[float(x) for x in video_signals.get("cuts") or []],
     )
     shutil.rmtree(ctx.settings.project_dir(ctx.project_id) / "sheets", ignore_errors=True)
 
@@ -525,7 +549,8 @@ def _clips(ctx: StageContext) -> dict:
             .order_by(TranscriptSegment.start, TranscriptSegment.id)
         ).all()
         words = sorted(
-            (Word(float(w["s"]), float(w["e"]), str(w["w"])) for r in rows for w in (r.words or []) if w.get("w")),
+            (Word(float(w["s"]), float(w["e"]), str(w["w"]), line_end=k == len(line) - 1)
+             for r in rows for line in [[w for w in (r.words or []) if w.get("w")]] for k, w in enumerate(line)),
             key=lambda w: (w.s, w.e),
         )
     folder = ctx.settings.project_dir(ctx.project_id)
@@ -903,10 +928,11 @@ def _clip_plan(settings, project_id: int, framing: dict | None, W: int, H: int) 
 
 def _render_clip(ctx: StageContext, c: dict, words: list, tracks: dict, options: ProjectOptions,
                  src: tuple[Path, int, int, float, dict], dest: Path, final: bool,
-                 on_progress=None, credit: str | None = None) -> dict:
+                 on_progress=None, credit: str | None = None, unworded: list | None = None) -> dict:
     """Frame, caption and mix one clip into `dest`. Returns what was decided and measured.
 
-    `credit` is the creator to show on screen (someone else's video), or None.
+    `credit` is the creator to show on screen (someone else's video), or None. `unworded` are the
+    stretches where speech was heard but no words were written (from the transcript stage).
     """
     video, W, H, src_fps, media = src
     segments, length = c["segments"], c["duration"]
@@ -915,6 +941,9 @@ def _render_clip(ctx: StageContext, c: dict, words: list, tracks: dict, options:
     o = _overlays(ctx.settings, ctx.project_id, c, words, options, W, H, credit)
     plan, placement, result, story, ass_text = o["plan"], o["placement"], o["result"], o["story"], o["ass"]
     style_in, nearby, title_layout = o["style_in"], o["nearby"], o["title"]
+    missing = unworded_check(unworded or [], [list(seg) for seg in segments]) if style_in.enabled else None
+    if missing is not None:
+        result.checks.append(missing)
     ass_path = None
     if ass_text:
         ass_path = out_dir / f"{stem}.ass"
@@ -1110,6 +1139,7 @@ def _captions(ctx: StageContext) -> dict:
         options = ProjectOptions(**normalise_options(project.options))
         clips = _clip_rows(s, ctx.project_id)
         words = _words(s, ctx.project_id)
+        missed = ((project.analysis or {}).get("transcript") or {}).get("unworded") or []
         tracks = {t.id: t for t in load_track_infos(s)}
         credit = _credit(project)
     src = _render_source(ctx)
@@ -1122,7 +1152,8 @@ def _captions(ctx: StageContext) -> dict:
         if not c["segments"] or c["duration"] < 1.0:
             continue
         dest = out_dir / f"clip_{c['rank']:02d}_part{c['part']}_vertical.mp4"
-        done = _render_clip(ctx, c, words, tracks, options, src, dest, final=False, credit=credit)
+        done = _render_clip(ctx, c, words, tracks, options, src, dest, final=False, credit=credit,
+                            unworded=missed)
         result, placement = done["result"], done["placement"]
         with ctx.session() as s:
             clip = s.get(Clip, c["id"])
@@ -1368,6 +1399,7 @@ def _final(ctx: StageContext) -> dict:
         clips = [c for c in _clip_rows(s, ctx.project_id)
                  if (c["id"] in wanted if wanted else c["review"] == "approved")]
         words = _words(s, ctx.project_id)
+        missed = ((project.analysis or {}).get("transcript") or {}).get("unworded") or []
         tracks = {t.id: t for t in load_track_infos(s)}
     if not clips:
         raise MediaError("No clips to render: approve at least one clip first.")
@@ -1388,7 +1420,8 @@ def _final(ctx: StageContext) -> dict:
             continue
         name = f"{_safe_name(title)}_{c['rank']:02d}" + (f"_part{c['part']}of{c['parts']}" if c["parts"] > 1 else "")
         dest = out_dir / f"{name}.mp4"
-        done = _render_clip(ctx, c, words, tracks, options, src, dest, final=True, on_progress=tick, credit=credit)
+        done = _render_clip(ctx, c, words, tracks, options, src, dest, final=True, on_progress=tick, credit=credit,
+                            unworded=missed)
         ctx.report(base + 0.95 / len(clips), f"Checking Short {n + 1} of {len(clips)}")
         others = [qc.words_of(e["captions"]) for i, e in extra.items()
                   if i != c["id"] and (e["moment_id"] is None or e["moment_id"] != extra[c["id"]]["moment_id"])]

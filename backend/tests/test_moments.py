@@ -646,3 +646,31 @@ def test_the_api_route_needs_a_key(settings, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(AIUnavailable, match="GEMINI_API_KEY"):
         providers.make_reasoner(settings)
+
+
+# ---- Watch benchmark fixes (2026-12-08) ------------------------------------------------
+
+
+def test_the_frame_sheet_has_a_frame_just_after_every_scene_cut():
+    times = m.sheet_times(53.0, 74.3, cuts=[58.25, 70.75, 80.0])
+    assert len(times) == m.SHEET_FRAMES == 12 and times == sorted(times)
+    assert 58.65 in times and 71.15 in times, "the new shot after each cut, inside the moment"
+    assert all(53.0 <= t <= 74.3 for t in times)
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    assert min(gaps) > 0.5, "no two frames almost the same"
+    many = m.sheet_times(0.0, 60.0, cuts=[float(c) for c in range(2, 60, 3)])
+    assert len(many) == 12, "a busy stretch: at most half the frames go to cuts"
+    assert m.sheet_times(10.0, 22.0) == [10.5 + k for k in range(12)], "no cuts: spread evenly"
+
+
+def test_the_picture_check_gets_the_frame_times_and_reads_on_screen_text(settings, fake_ai, sample_video, tmp_path):
+    fake_ai.visual_answer = lambda ids: {"moments": [
+        {"id": i, "seen": "A person reacts at a desk.", "picture_useful": True, "keep": True, "category": "funny",
+         "scores": scores(6), "reaction": True, "gameplay": False, "on_screen": "ELIMINATED!"} for i in ids]}
+    ranked, _notes, _ = run_detection(settings, fake_ai, sample_video, tmp_path, cuts=[0.5])
+    task = fake_ai.visual_tasks[0]
+    assert "12 frames in time order" in task and "taken at 0:00" in task
+    assert '"on_screen"' in task and "never guess it" in task
+    assert "on_screen" in m.VISUAL_SCHEMA["properties"]["moments"]["items"]["required"]
+    [moment] = ranked
+    assert moment.visual == "A person reacts at a desk. On screen: ELIMINATED!"

@@ -92,6 +92,15 @@ request for 2 Shorts a day for US, UK, Australian and Indian viewers.
       choice for landscape videos. "Reel" caption style and title preset go
       with it. Checked on frames of the owner's Mr Beast Gaming project, where
       split screen had cut heads and chins; tests check nothing is cropped.
+      Since 2026-12-08 the facecam panel is hidden during cut-aways with nobody
+      in the facecam (`framing.facecam_gaps`).
+- [x] **Fixes from the Watch benchmark** (2026-12-08): number pieces joined in
+      captions ("$100,000"); speech heard with no words flagged by the caption
+      check (`heard_speech_has_captions`), never captioned by guess; the speech
+      model's line breaks used as sentence ends in Smart Duration, and no clip
+      ending on an "And …" line; twelve-frame, cut-aware picture-check sheets
+      that also read on-screen text. Checked on the benchmark video (Mr Beast
+      Gaming copy) and by new tests; see PROJECT_STATUS.md.
 - [ ] Audio re-check of uncertain caption words and hand correction (11.3/11.5).
 - [ ] Clip editor: start/end, zoom and framing adjustments, revisions (11.5).
 - [ ] Gaming HUD safe regions; scene understanding (11.2).

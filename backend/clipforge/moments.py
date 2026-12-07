@@ -64,7 +64,11 @@ CHUNK_OVERLAP = 60
 PER_CHUNK = 6  # moments asked for per stretch of transcript
 LONG_PAUSE = 3.0
 VISUAL_BATCH = 4
-SHEET_FRAMES = 6
+# The picture check's frame sheet (2026-12-08, after the Watch benchmark): six even frames missed a
+# one-second cut-away and an ELIMINATED banner. Twelve frames, some placed just after each scene cut.
+SHEET_FRAMES = 12
+SHEET_COLS = 4
+CUT_LEAD = 0.4  # s after a scene cut: the new shot, not the blend between two
 
 
 @dataclass
@@ -465,16 +469,42 @@ def motion_candidates(
 # ---- step 3: the look at the picture -------------------------------------------
 
 
-def make_sheet(settings: Settings, video: Path, start: float, end: float, dest: Path) -> Path:
-    """Six frames spread across the moment, in one image."""
+def sheet_times(start: float, end: float, cuts: list[float] | None = None) -> list[float]:
+    """When to take the sheet's frames: just after each scene cut inside the moment (at most half the
+    frames, spread out if there are more), and the rest spread evenly across it."""
+    length = max(end - start, 1.0)
+    after_cuts = [min(c + CUT_LEAD, start + length - 0.05) for c in sorted(cuts or []) if start < c < end]
+    room = SHEET_FRAMES // 2
+    if len(after_cuts) > room:
+        after_cuts = [after_cuts[round(k * (len(after_cuts) - 1) / (room - 1))] for k in range(room)]
+    want = SHEET_FRAMES - len(after_cuts)
+    even: list[float] = []
+    for n in range(want, 2 * SHEET_FRAMES):  # an even frame on top of a cut frame is dropped; spread more
+        spacing = length / n
+        even = [x for x in (start + (k + 0.5) * spacing for k in range(n))
+                if all(abs(x - c) >= 0.4 * spacing for c in after_cuts)]
+        if len(even) >= want:
+            break
+    if len(even) > want:  # keep `want` of them, spread across the moment
+        even = [even[round(k * (len(even) - 1) / (want - 1))] for k in range(want)]
+    return [round(x, 2) for x in sorted(after_cuts + even)]
+
+
+def make_sheet(settings: Settings, video: Path, start: float, end: float, dest: Path,
+               times: list[float] | None = None) -> Path:
+    """Frames from the moment (`times`, or SHEET_FRAMES spread evenly), in time order, in one image."""
     if not settings.ffmpeg:
         raise MediaError("ffmpeg is not installed (expected in tools\\ffmpeg)")
-    length = max(end - start, 1.0)
-    step = length / SHEET_FRAMES
+    times = times or sheet_times(start, end)
+    cmd = [settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+    for x in times:
+        cmd += ["-ss", f"{max(x, 0):.2f}", "-i", str(video)]
+    chains = [f"[{k}:v]trim=end_frame=1,setpts=PTS-STARTPTS,scale=320:-2,setsar=1[f{k}]" for k in range(len(times))]
+    rows = -(-len(times) // SHEET_COLS)
+    graph = ";".join(chains) + ";" + "".join(f"[f{k}]" for k in range(len(times))) + \
+        f"concat=n={len(times)}:v=1:a=0,tile={SHEET_COLS}x{rows}[out]"
     proc = subprocess.run(
-        [settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-         "-ss", f"{start + step / 2:.2f}", "-t", f"{length:.2f}", "-i", str(video),
-         "-vf", f"fps=1/{step:.3f},scale=320:-2,tile=3x2", "-frames:v", "1", "-q:v", "5", str(dest)],
+        cmd + ["-filter_complex", graph, "-map", "[out]", "-frames:v", "1", "-q:v", "5", str(dest)],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
         creationflags=_NO_WINDOW,
     )
@@ -499,8 +529,10 @@ VISUAL_SCHEMA = {
                     "scores": _SCORES_SCHEMA,
                     "reaction": {"type": "boolean"},
                     "gameplay": {"type": "boolean"},
+                    "on_screen": {"type": "string"},
                 },
-                "required": ["id", "seen", "picture_useful", "keep", "category", "scores", "reaction", "gameplay"],
+                "required": ["id", "seen", "picture_useful", "keep", "category", "scores", "reaction", "gameplay",
+                             "on_screen"],
             },
         }
     },
@@ -518,7 +550,7 @@ def visual_task(batch: list[tuple[int, Candidate, str]], categories: list[str]) 
         )
         blocks.append(
             f"Moment {ident}: {_clock(c.start)} to {_clock(c.end)}, key moment at {_clock(c.peak)}.\n"
-            f"Image file: {image} (six frames in time order: left to right, top row then bottom row).\n"
+            f"Image file: {image} ({_frames_note(c)}).\n"
             f"What is said: {c.excerpt or '(no speech)'}\n"
             f"Scores from the words alone: {prior}\n"
             f"Why it was picked: {c.reason}"
@@ -539,6 +571,11 @@ Rules:
 - "category": one of {", ".join(categories)} ({_category_guide(categories)}).
 - "reaction": true only if a face or body clearly reacts in the frames (shock, laughter, anger, joy).
 - "gameplay": true only if the frames show a video game being played.
+- "on_screen": the words and numbers on screen that matter to the moment (a banner such as ELIMINATED or
+  WINNER, a counter, a score, an amount of money), exactly as shown, or "" if there are none. Leave out what
+  you cannot read; never guess it. Count it as part of what the frames show.
+- Frames are also taken just after each change of shot, so a short cut-away to another scene is shown:
+  say so in "seen" when there is one.
 - A moment marked "(no speech)" is carried by the picture and sound alone: judge it on what the frames show.
 - "scores": each 0 to 10, strict (5 is average). Start from the scores given and change them only as far as
   the picture justifies, up or down:
@@ -549,13 +586,26 @@ Rules:
 """
 
 
+def _frames_note(c: "Candidate") -> str:
+    times = c.extra.get("frames_at") or []
+    if not times:
+        return "frames in time order: left to right, row by row"
+    return (f"{len(times)} frames in time order, left to right, row by row, {SHEET_COLS} to a row, taken at "
+            + ", ".join(_clock(x) for x in times))
+
+
 def apply_visual(answer: dict[str, Any], batch: list[tuple[int, Candidate, str]], categories: list[str]) -> None:
     by_id = {ident: c for ident, c, _ in batch}
     for item in answer.get("moments") or []:
         c = by_id.get(item.get("id")) if isinstance(item, dict) else None
         if c is None:
             continue
-        c.visual = str(item.get("seen") or "").strip()[:400] or None
+        seen = str(item.get("seen") or "").strip()
+        on_screen = str(item.get("on_screen") or "").strip()
+        if on_screen:
+            c.extra["on_screen"] = on_screen[:200]
+            seen = f"{seen} On screen: {on_screen[:200]}".strip()
+        c.visual = seen[:400] or None
         c.visual_checked = True
         useful = bool(item.get("picture_useful", True))
         c.extra["picture_useful"] = useful
@@ -631,11 +681,13 @@ def detect_moments(
     motion: list[float] | None = None,
     motion_hop: float = 0.0,
     measure: Callable[[Candidate], dict[str, Any]] | None = None,
+    cuts: list[float] | None = None,
 ) -> tuple[list[Candidate], dict[str, Any]]:
     """`report(progress, message)` updates the progress bar; `check()` raises if the job was cancelled.
 
     `motion` is the on-screen movement curve (bursts nobody talked over become candidates);
-    `measure(candidate)` returns its measured audio and visual quality.
+    `measure(candidate)` returns its measured audio and visual quality; `cuts` are the scene changes,
+    so the frame sheets include each shot.
     """
     categories = [c for c in CATEGORIES if c in (options.get("categories") or CATEGORIES)]
     min_len, max_len = length_bounds(options)
@@ -676,7 +728,9 @@ def detect_moments(
             batch: list[tuple[int, Candidate, str]] = []
             sheets: list[Path] = []
             for k, c in enumerate(group, start=1):
-                sheet = make_sheet(settings, proxy, c.start, c.end, work_dir / f"moment_{b + 1}_{k}.jpg")
+                c.extra["frames_at"] = sheet_times(c.start, c.end, cuts)
+                sheet = make_sheet(settings, proxy, c.start, c.end, work_dir / f"moment_{b + 1}_{k}.jpg",
+                                   c.extra["frames_at"])
                 sheets.append(sheet)
                 batch.append((k, c, sheet.name))
             try:

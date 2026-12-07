@@ -222,7 +222,19 @@ Line widths are measured from the font files using the renderer's own sizing
 rule (font size = winAscent + winDescent). Every clip gets a caption report:
 first caption on time, last word shown in full, no line ending early or
 lingering, every word once and in order, clear of the label and button areas,
-fits the width, and the words the speech model was unsure of. The `captions`
+fits the width, and the words the speech model was unsure of. Since
+2026-12-08 two more: number pieces the speech model split ("$100" + ",000",
+"50" + "%") are joined into one caption word when they touch
+(`captions.join_number_pieces`; nothing is added or changed), and
+`heard_speech_has_captions` fails when the clip keeps a stretch of a second or
+more where a voice is heard but no words were written. Those stretches come
+from the `transcript` stage: after each chunk, faster-whisper's own speech
+detector (Silero, no text) runs on the chunk's audio with tight settings
+(`transcript.HEARD_SPEECH_VAD`), and its spans more than 0.4 s from any word
+are kept in the project's analysis as `transcript.unworded`. The speech model
+was asked again on such a stretch in testing and invented words, so nothing is
+captioned there; the owner listens and decides. If the detector fails, the
+transcript is kept without it. The `captions`
 stage renders a 540×960 preview from the original video (framed as in section 5) with
 the captions burned in; one caption style per project keeps parts consistent,
 and changing it re-renders through the `caption` pipeline without re-cutting.
@@ -279,6 +291,14 @@ to full screen. No camera path or zoom is used, so nothing is cut. Cause of
 the cut faces, measured on the owner's "Mr Beast Gaming" project: its
 "facecam" box was 797×964 px, and split screen filled its 1080×768 panel from
 the middle 59% of that box, cutting heads and chins.
+
+The facecam panel is hidden while nobody shows in the facecam for a second
+or more (`framing.facecam_gaps`, stored with the clip's plan as `cam_off`):
+during a cut-away to another shot it showed a meaningless slice of that shot
+(a tank, part of a room). A face counts only within 0.6 face heights of where
+the facecam's faces usually sit in the clip, since a face in the other shot
+can fall inside a large facecam box; gaps less than a second apart are joined,
+so the panel does not blink. Added 2026-12-08 after the Watch benchmark.
 
 - Face detection with OpenCV's YuNet model on the proxy at 2–5 fps; positions
   are smoothed into a crop path so the frame glides rather than jitters.
@@ -379,8 +399,15 @@ same subscription answered reliably and can read images, though not video. So
 planning mode, in an empty folder holding only the task and its images, and
 tries the models in `CLIPFORGE_AGY_MODELS` in order. The API-key provider is
 written to the same interface but untested. Because video cannot be sent, the
-"multimodal check" in section 3 is done on a sheet of six frames per moment
-instead of the proxy clip.
+"multimodal check" in section 3 is done on a sheet of frames per moment
+instead of the proxy clip. Since 2026-12-08 (after a benchmark against the
+Watch skill, which saw a one-second cut-away and an ELIMINATED banner that six
+even frames missed) the sheet has twelve frames in a 4×3 grid, taken by one
+FFmpeg run with one input seek per frame (`moments.sheet_times`): up to six
+just after the scene cuts inside the moment (0.4 s in, so the new shot shows),
+the rest spread evenly and kept clear of those. The task gives the time of
+each frame and asks for `on_screen`, the banners, counters and amounts shown,
+exactly as shown and never guessed; it is added to the moment's `visual` text.
 
 As built in Phase 5, `duration.py` is the Smart Duration engine. It is pure
 logic with no AI call and no video work: from a moment's picked span
@@ -388,7 +415,13 @@ logic with no AI call and no video work: from a moment's picked span
 changes and loud moments, it returns one clip, several connected parts, or a
 refusal with a reason. Words are grouped into sentences by punctuation and by
 pauses (two seconds of silence after a word with no comma counts as a full
-stop, because speech-to-text sometimes omits it). Every start and end
+stop, because speech-to-text sometimes omits it). Since 2026-12-08 the speech
+model's own line ends are kept (`Word.line_end`, from the last word of each
+transcript segment): a line end, then 0.3 s or more, then a capital letter,
+with no comma, is a full stop too. An ending whose last sentence opens with
+"And", "So", "But", "Or", "Because" or "Then" and has no written full stop
+loses 10 points: it starts a thought rather than finishing one. Both were found
+in the Watch benchmark, where a clip ran into the narrator's next line. Every start and end
 candidate is scored; a clip is valid only if it ends on a finished sentence,
 at or after the moment's payoff, with nobody talking over it, and keeps at
 least half of the moment. Parts are found by dynamic programming over

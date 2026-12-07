@@ -579,3 +579,50 @@ def test_changing_part_labels_recaptions_without_reframing(client, sample_video,
     wait_ready(client, project["id"])
     jobs = client.get(f"/api/jobs?project_id={project['id']}").json()
     assert jobs[0]["kind"] == "caption"
+
+
+# ---- Watch benchmark fixes (2026-12-08) ------------------------------------------------
+
+
+def cam_samples(pattern: str, step: float = 0.2, elsewhere: str = "") -> list[Sample]:
+    """'F' = the streamer in the facecam, '.' = nobody there; `elsewhere` 'X' = a face in another part of the box."""
+    out = []
+    for i, ch in enumerate(pattern):
+        faces = [face(300, 800, 200)] if ch == "F" else []
+        if i < len(elsewhere) and elsewhere[i] == "X":
+            faces.append(face(500, 450, 230))  # someone in a cut-away shot, higher up and bigger
+        out.append(Sample(round(i * step, 2), faces))
+    return out
+
+
+CAM = Box(0, 115, 880, 965)  # a tall facecam box, as found in the benchmark video
+
+
+def test_the_stacked_panel_is_hidden_during_a_cut_away():
+    s = cam_samples("FFFFFFFFFF" + "......." + "FFFFFFFFFF")
+    assert fr.facecam_gaps(s, CAM) == [[2.0, 3.4]], "1.4 s with nobody in the facecam"
+    plan = FramePlan("stacked", W, H, {"t": [0.0], "x": [960.0], "y": [540.0], "cuts": []}, CAM, cam_off=[[2.0, 3.4]])
+    assert "cam" in {r for _, _, r in plan.regions(1.0)}
+    assert "cam" not in {r for _, _, r in plan.regions(2.5)}, "no meaningless slice of the other shot"
+    assert "cam" in {r for _, _, r in plan.regions(3.4)}
+    back = FramePlan.from_dict(plan.to_dict())
+    assert back.cam_off == [[2.0, 3.4]], "kept with the clip's framing"
+
+
+def test_the_panel_stays_for_a_face_missed_a_moment_and_does_not_blink():
+    assert fr.facecam_gaps(cam_samples("FFFFF...FFFFF"), CAM) == [], "0.6 s: a missed face, not a cut-away"
+    s = cam_samples("FFFFF" + "......" + "FF" + "......" + "FFFFF")
+    assert fr.facecam_gaps(s, CAM) == [[1.0, 3.8]], "back for 0.4 s in the middle: one gap"
+    assert fr.facecam_gaps(cam_samples("FFFFF......"), CAM) == [[1.0, 1e9]], "a gap to the end of the clip"
+
+
+def test_a_face_in_the_other_shot_does_not_count_as_the_facecam():
+    s = cam_samples("FFFFFFFFFF" + "........" + "FFFFFFFFFF", elsewhere="." * 10 + "X" * 8)
+    assert fr.facecam_gaps(s, CAM) == [[2.0, 3.6]]
+
+
+def test_only_the_stacked_layout_hides_its_panel():
+    s = cam_samples("FFFFFFFFFF" + "......." + "FFFFFFFFFF")
+    split, _, _ = fr.plan_clip(s, W, H, "split", None, [], facecam=CAM)
+    stacked, _, _ = fr.plan_clip(s, W, H, "stacked", None, [], facecam=CAM)
+    assert split.cam_off == [] and stacked.cam_off == [[2.0, 3.4]]

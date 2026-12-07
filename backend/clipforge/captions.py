@@ -14,6 +14,7 @@ the reference Short the owner chose.
 from __future__ import annotations
 
 import math
+import re
 import struct
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
@@ -164,6 +165,26 @@ def clip_words(words: list[dict[str, Any]], segments: list[list[float]] | list[t
                                  float(w.get("p", 1.0) if w.get("p") is not None else 1.0), n))
         offset += b - a
     out.sort(key=lambda w: (w.s, w.e))
+    return join_number_pieces(out)
+
+
+_NUMBER_PIECE = re.compile(r"^(?:[,.]\d+|%)[^\w\s]*$")
+
+
+def join_number_pieces(words: list[CWord]) -> list[CWord]:
+    """Put a number back together when the speech model gave it as two words: "$100" + ",000", "2" + ".5", "50" + "%".
+
+    Nothing is added or changed: the two pieces were one spoken word, and are shown as one
+    (found in the Watch benchmark, 2026-12-08, where "$100" and ",000" fell on different lines).
+    """
+    out: list[CWord] = []
+    for w in words:
+        prev = out[-1] if out else None
+        if (prev is not None and _NUMBER_PIECE.match(w.text) and prev.text[-1:].isdigit()
+                and w.piece == prev.piece and w.s - prev.e <= 0.05):
+            out[-1] = CWord(prev.s, max(prev.e, w.e), prev.text + w.text, min(prev.p, w.p), prev.piece)
+        else:
+            out.append(w)
     return out
 
 
@@ -519,6 +540,31 @@ def check_lines(lines: list[Line], words: list[CWord], style: Style, clip_length
         + ("" if measured else " (estimated: font file not found)") + ".",
     ))
     return checks
+
+
+def unworded_check(spans: list[list[float]], segments: list[list[float]]) -> CaptionCheck | None:
+    """A failed check when the clip keeps a stretch where speech was heard but no words were written.
+
+    `spans` are on the video's clock (the transcript stage's "unworded" list). Nothing is shown for
+    them: the owner listens and decides. None when the clip has no such stretch.
+    """
+    found: list[tuple[float, float]] = []
+    offset = 0.0
+    for a, b in segments:
+        for s, e in spans:
+            lo, hi = max(float(s), a), min(float(e), b)
+            if hi - lo >= 1.0:
+                found.append((offset + lo - a, offset + hi - a))
+        offset += b - a
+    if not found:
+        return None
+    when = ", ".join(f"{s:.1f}-{e:.1f} s" for s, e in sorted(found)[:4])
+    return CaptionCheck(
+        "heard_speech_has_captions", False,
+        f"Speech is heard at {when} of the clip, but the speech model wrote no words there (shouting, "
+        "people talking at once or loud game sound). Those words have no captions; listen and decide "
+        "whether the clip works without them.",
+    )
 
 
 def build_captions(

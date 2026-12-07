@@ -18,7 +18,8 @@ No AI is called. The face model runs on this computer.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
@@ -59,6 +60,10 @@ STACK_CAM_TOP, STACK_CAM_BOTTOM = 40, 330  # px: the facecam panel fits between 
 STACK_PICTURE_TOP = 480  # px: room above for the opening title (it starts at 18% of the height + 24)
 STACK_CAM_MAX_W = 760  # px: the facecam panel is never wider than this
 LANDSCAPE = 1.2  # width / height from which a source counts as landscape
+# The stacked layout's facecam panel is hidden while the facecam shows nobody (2026-12-08, Watch benchmark):
+# during a cut-away to another shot the panel showed a meaningless slice of it (a tank, part of a room).
+CAM_GAP_MIN = 1.0  # s: a shorter gap is a face the scan missed for a moment; the panel stays
+CAM_FACE_DRIFT = 0.6  # a facecam face is this many face heights at most from where its faces usually are
 
 ZOOM_MAX = 1.15
 ZOOM_LEAD, ZOOM_RISE, ZOOM_HOLD, ZOOM_FALL = 0.4, 0.8, 1.5, 1.2  # seconds
@@ -560,6 +565,10 @@ class FramePlan:
     anchor: float | None = None  # clip time of the key moment, for the zoom
     zoom: bool = True
     follow: bool = False
+    cam_off: list[list[float]] = field(default_factory=list)  # clip times when the stacked panel is hidden
+
+    def cam_hidden(self, t: float) -> bool:
+        return any(a <= t < b for a, b in self.cam_off)
 
     def point(self, t: float) -> tuple[float, float]:
         """Where the camera points at clip time t. Across a scene cut it jumps, never glides."""
@@ -619,7 +628,7 @@ class FramePlan:
             return [(cam.within_aspect(OUT_W / OUT_H), full, "bg"),
                     (cam.zoomed(self.zoom_factor(t)).inside(W, H), fg, "cam")]
         if self.layout == "stacked" and W / H >= LANDSCAPE:
-            return stacked_regions(W, H, cam)
+            return stacked_regions(W, H, None if self.cam_hidden(t) else cam)
         base = TIGHT_ZOOM if self.layout == "reaction" else 1.0
         return [(self._vertical_crop(t, base), full, "main")]
 
@@ -649,13 +658,14 @@ class FramePlan:
     def to_dict(self) -> dict[str, Any]:
         return {"layout": self.layout, "src": [self.src_w, self.src_h], "path": self.path,
                 "facecam": self.facecam.to_list() if self.facecam else None,
-                "anchor": self.anchor, "zoom": self.zoom, "follow": self.follow}
+                "anchor": self.anchor, "zoom": self.zoom, "follow": self.follow, "cam_off": self.cam_off}
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> "FramePlan":
         return FramePlan(layout=d["layout"], src_w=int(d["src"][0]), src_h=int(d["src"][1]), path=d["path"],
                          facecam=Box.of(d["facecam"]) if d.get("facecam") else None, anchor=d.get("anchor"),
-                         zoom=bool(d.get("zoom", True)), follow=bool(d.get("follow", False)))
+                         zoom=bool(d.get("zoom", True)), follow=bool(d.get("follow", False)),
+                         cam_off=[list(map(float, x)) for x in d.get("cam_off") or []])
 
 
 def stacked_regions(W: float, H: float, cam: Box | None) -> list[tuple[Box, Box, str]]:
@@ -671,6 +681,40 @@ def stacked_regions(W: float, H: float, cam: Box | None) -> list[tuple[Box, Box,
     return regions
 
 
+def facecam_gaps(samples: list[Sample], cam: Box) -> list[list[float]]:
+    """Clip times, CAM_GAP_MIN or longer, when nobody shows in the facecam: a cut-away to another shot.
+
+    A face counts only near where the facecam's faces usually are (their median height in the clip):
+    a face elsewhere inside the box belongs to the other shot, not to the facecam.
+    """
+    inside = [f for s in samples for f in s.faces if cam.contains(f.cx, f.cy)]
+    if not samples or not inside:
+        return []
+    home = float(np.median([f.cy for f in inside]))
+    size = float(np.median([f.h for f in inside]))
+    seen = [any(cam.contains(f.cx, f.cy) and abs(f.cy - home) <= CAM_FACE_DRIFT * size for f in s.faces)
+            for s in samples]
+    step = (samples[-1].t - samples[0].t) / max(len(samples) - 1, 1) if len(samples) > 1 else 0.2
+    gaps: list[list[float]] = []
+    k = 0
+    while k < len(samples):
+        if seen[k]:
+            k += 1
+            continue
+        j = k
+        while j + 1 < len(samples) and not seen[j + 1]:
+            j += 1
+        # from the first sample with nobody to just before the next one with someone (or the clip's end)
+        a = samples[k].t if k > 0 else 0.0
+        b = samples[j + 1].t if j + 1 < len(samples) else math.inf
+        if gaps and a - gaps[-1][1] < CAM_GAP_MIN:
+            gaps[-1][1] = round(b, 2) if b != math.inf else 1e9  # back for under a second: no blink, one gap
+        elif (samples[j].t + step if b == math.inf else b) - a >= CAM_GAP_MIN:
+            gaps.append([round(a, 2), round(b, 2) if b != math.inf else 1e9])
+        k = j + 1
+    return gaps
+
+
 def plan_clip(
     samples: list[Sample], src_w: int, src_h: int, requested: str | None, anchor: float | None,
     cuts: list[float], zoom: bool = True, facecam: Box | None = None, video_checked: bool = False,
@@ -680,7 +724,8 @@ def plan_clip(
     layout, reason = choose_layout(subject, requested, src_w / max(src_h, 1) >= LANDSCAPE)
     follow = layout in ("full", "reaction") and subject.kind == "face"
     path = camera_path(samples, src_w, src_h, follow, cuts)
-    return FramePlan(layout, src_w, src_h, path, subject.facecam, anchor, zoom, follow), subject, reason
+    cam_off = facecam_gaps(samples, subject.facecam) if layout == "stacked" and subject.facecam else []
+    return FramePlan(layout, src_w, src_h, path, subject.facecam, anchor, zoom, follow, cam_off), subject, reason
 
 
 # ---- composing a frame ------------------------------------------------------------------------
