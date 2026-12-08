@@ -264,6 +264,25 @@ export function CaptionStyleForm({
               ALL CAPITALS
             </label>
           </Row>
+          <Row label="Words">
+            <div className="space-y-1.5 text-sm">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input type="checkbox" className="accent-accent" checked={!!value.profanity_filter}
+                  onChange={(e) => onChange({ ...value, profanity_filter: e.target.checked })} />
+                Mask swear words (f***): every word still shown
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input type="checkbox" className="accent-accent" checked={!!value.dim_unsure}
+                  onChange={(e) => onChange({ ...value, dim_unsure: e.target.checked })} />
+                Show words the speech model was unsure of fainter
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input type="checkbox" className="accent-accent" checked={!!value.translated}
+                  onChange={(e) => onChange({ ...value, translated: e.target.checked })} />
+                Use translated captions where a clip has a translation
+              </label>
+            </div>
+          </Row>
         </fieldset>
       </div>
       <div>

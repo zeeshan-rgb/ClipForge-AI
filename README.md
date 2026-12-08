@@ -198,6 +198,39 @@ Options: `--port 9000`, `--no-browser`, `--data-dir <folder>`.
   uploads a day on a new project, and keeps videos from projects it has not
   audited private (publish those in YouTube Studio).
 
+## Creator Studio (Phase 11, finished 2026-12-09)
+
+- **Clip editor → Edit the cut**: move a clip's start and end, or click a
+  word to start before it or end after it. A cut inside a word or in the
+  middle of a sentence is flagged and needs "Cut here anyway" (recorded with
+  the clip). Fix a caption word the speech-to-text got wrong: it keeps its
+  timing and is marked as your change. Every save is kept in the history, and
+  "Restore the AI's cut" goes back exactly. Re-cutting the project keeps your
+  edits on the same moment. A clip can also have its own caption style and
+  music level.
+- **Clip editor → Thumbnail**: real frames of the final Short, ranked by
+  sharpness, light and faces; add words and your logo; 1280×720 and
+  1080×1920 go into the export folder, and can be sent to an uploaded Short.
+- **Clip editor → Key words and translation**: key words in the emphasis
+  colour (only words said in the clip), and a translated caption track sent
+  to the AI only with your consent.
+- **Caption style**: Podcast and Storytelling presets, swear-word masking
+  (f***), unsure words shown fainter.
+- **Brand kit** page: caption look, layout, title tone, thumbnail look and a
+  logo watermark kept clear of faces and text; pick one under a project's
+  clip settings.
+- **Processing queue** page: every job in order, with pause, resume, move up
+  and cancel. New project takes several links or files at once.
+- **Scene**: the Clip editor's Framing section lists how many people are on
+  screen and the clip's cuts, fades and sudden camera moves, all measured
+  (no AI). Videos analysed before 2026-12-09 have no fades or camera moves
+  until "Run analysis again" (which also asks the AI to pick moments again).
+- **Detected moments** page: the moments found in any project, with their
+  scores and reasons.
+- **Hashtags every Short must carry** (up to five), under a project's clip
+  settings.
+- The menu is grouped (Create, Library, Publish, Account) and works on a phone.
+
 ## Set up on a new machine
 
 The repository does not contain the Python environment, the built dashboard or

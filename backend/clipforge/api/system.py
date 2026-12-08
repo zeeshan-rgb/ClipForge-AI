@@ -20,6 +20,7 @@ from ..context import AppContext, get_ctx
 from ..exports import export_folder
 from ..jobs.engine import job_to_dict
 from ..media import VIDEO_EXTENSIONS, tool_version
+from ..jobs.engine import ACTIVE_JOB
 from ..models import Clip, Job, Moment, Project, Setting, iso, utcnow
 from ..moments import (
     DEFAULT_WEIGHTS,
@@ -88,7 +89,7 @@ def stats(ctx: AppContext = Depends(get_ctx)) -> dict:
         )
         jobs = dict(s.execute(select(Job.status, func.count(Job.id)).group_by(Job.status)).all())
         active = s.scalars(
-            select(Job).where(Job.status.in_(("queued", "running"))).order_by(Job.created_at, Job.id)
+            select(Job).where(Job.status.in_(ACTIVE_JOB)).order_by(Job.created_at, Job.id)
         ).all()
         recent = s.scalars(
             select(Project).order_by(Project.created_at.desc(), Project.id.desc()).limit(6)

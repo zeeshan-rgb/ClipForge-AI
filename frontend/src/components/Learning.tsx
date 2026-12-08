@@ -32,6 +32,7 @@ export function Learning() {
           <select className="input h-8 w-auto" aria-label="Figure" value={metric} onChange={(e) => setMetric(e.target.value as LearningMetric)}>
             <option value="views">Views</option>
             <option value="averageViewPercentage">Average percentage viewed</option>
+            <option value="retention3s">Still watching at 3 s</option>
           </select>
         </div>
       }

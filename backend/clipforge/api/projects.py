@@ -11,9 +11,10 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 
 from ..context import AppContext, get_ctx
-from ..ingest import detect_platform
-from ..media import VIDEO_EXTENSIONS
-from ..models import Clip, Job, Moment, Project, Streamer, Track, TranscriptSegment
+from ..ingest import detect_platform, link_fingerprint
+from ..media import VIDEO_EXTENSIONS, file_fingerprint
+from ..jobs.engine import ACTIVE_JOB
+from ..models import BrandProfile, Clip, Job, Moment, Project, Streamer, Track, TranscriptSegment
 from ..exports import blocker as export_blocker
 from ..exports import export_clip, export_folder
 from ..metadata import clean_hashtags
@@ -31,6 +32,7 @@ from ..schemas import (
     ExportRequest,
     FinalRender,
     WriteAgain,
+    ProjectBatch,
     ProjectCreate,
     ProjectOptions,
     RightsUpdate,
@@ -72,11 +74,20 @@ def _video_path(raw: str | None) -> Path:
     return path.resolve()
 
 
+DUPLICATE = "Already a project"
+
+
+def _duplicate(s, fingerprint: str | None) -> Project | None:
+    if not fingerprint:
+        return None
+    return s.scalars(select(Project).where(Project.fingerprint == fingerprint).order_by(Project.id)).first()
+
+
 def _busy(s, project_id: int) -> bool:
     return bool(
         s.scalar(
             select(func.count(Job.id)).where(
-                Job.project_id == project_id, Job.status.in_(("queued", "running"))
+                Job.project_id == project_id, Job.status.in_(ACTIVE_JOB)
             )
         )
     )
@@ -92,6 +103,21 @@ def list_projects(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
         projects = s.scalars(select(Project).order_by(Project.created_at.desc(), Project.id.desc())).all()
         counts = _clip_counts(s, [p.id for p in projects])
         return [project_to_dict(p, clip_count=counts.get(p.id, 0)) for p in projects]
+
+
+@router.post("/batch", status_code=201)
+def create_projects(body: ProjectBatch, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Several videos at once: one project each, with the same options and rights record, queued one after
+    another (the worker runs one heavy job at a time). A video that cannot be added is reported, not fatal."""
+    shared = body.model_dump(exclude={"items"})
+    created, skipped = [], []
+    for item in body.items:
+        try:
+            created.append(create_project(ProjectCreate(**shared, **item.model_dump()), ctx))
+        except HTTPException as exc:
+            skipped.append({"item": item.model_dump(), "reason": str(exc.detail),
+                            "duplicate": str(exc.detail).startswith(DUPLICATE)})
+    return {"created": created, "skipped": skipped}
 
 
 @router.post("", status_code=201)
@@ -120,6 +146,10 @@ def create_project(body: ProjectCreate, ctx: AppContext = Depends(get_ctx)) -> d
 
     if body.source == "local":
         path = _video_path(body.path)
+        try:
+            fingerprint = file_fingerprint(path)
+        except OSError:
+            fingerprint = None
         project = Project(
             title=_clean(body.title) or path.stem,
             source_kind="local",
@@ -136,6 +166,7 @@ def create_project(body: ProjectCreate, ctx: AppContext = Depends(get_ctx)) -> d
                 422, "Paste a YouTube, Twitch or Kick video link. For anything else, use a local file."
             )
         blocker = download_blocker(common["rights_status"], common["creator"], common["rights_note"])
+        fingerprint = link_fingerprint(url)
         project = Project(
             title=_clean(body.title) or default_link_title(platform),
             source_kind=platform,
@@ -146,7 +177,12 @@ def create_project(body: ProjectCreate, ctx: AppContext = Depends(get_ctx)) -> d
         )
         pipeline = None if blocker else "ingest_url"
 
+    project.fingerprint = fingerprint
     with ctx.session() as s:
+        same = _duplicate(s, fingerprint)
+        if same is not None and not body.allow_duplicate:
+            raise HTTPException(409, f"{DUPLICATE}: “{same.title}” (project {same.id}) is made from this video. "
+                                     "Open it, or add this one anyway.")
         s.add(project)
         s.commit()
         write_rights_file(ctx.settings, project)
@@ -286,6 +322,8 @@ def get_signals(project_id: int, points: int = 1500, ctx: AppContext = Depends(g
         "silences": audio.get("silences") or [],
         "events": audio.get("events") or [],
         "cuts": video.get("cuts") or [],
+        "fades": video.get("fades") or [],
+        "camera_moves": video.get("camera_moves") or [],
     }
 
 
@@ -401,6 +439,8 @@ def update_options(project_id: int, body: ProjectOptions, ctx: AppContext = Depe
             raise HTTPException(404, "Project not found")
         before = normalise_options(project.options)
         after = body.model_dump()
+        if after.get("brand_profile_id") and s.get(BrandProfile, after["brand_profile_id"]) is None:
+            raise HTTPException(422, "That brand profile no longer exists.")
         changed = {k for k in after if before.get(k) != after[k]}
         project.options = after
         reselect(s, project)
@@ -413,7 +453,7 @@ def update_options(project_id: int, body: ProjectOptions, ctx: AppContext = Depe
                 follow_up = "remix"
             elif changed & FRAME_KEYS:
                 follow_up = "reframe"
-            elif "caption_style" in changed or "part_labels" in changed or "credit_tag" in changed:
+            elif changed & {"caption_style", "part_labels", "credit_tag", "brand_profile_id"}:  # brand: watermark
                 follow_up = "caption"
             if follow_up:
                 project.status, project.status_detail = "processing", None
@@ -443,6 +483,7 @@ def clip_to_dict(c: Clip) -> dict:
         "has_preview": bool(c.preview),
         "has_vertical": bool(c.vertical),
         "captions": c.captions,
+        "edited": bool(c.edits),  # 11.5: the owner changed its cut or caption words
         "music": c.music,
         "framing": _framing_view(c.framing),
         "final": _final_view(c.final),

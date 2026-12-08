@@ -36,6 +36,7 @@ SCHEMA = {
                     "id": {"type": "integer"},
                     "hooks": {"type": "array", "items": {"type": "string"}},
                     "titles": {"type": "array", "items": {"type": "string"}},
+                    "key_words": {"type": "array", "items": {"type": "string"}},
                     "captions": {"type": "array", "items": {
                         "type": "object", "properties": {"name": {"type": "string"}, "how": {"type": "string"}},
                         "required": ["name", "how"]}},
@@ -63,6 +64,8 @@ BAIT = ["you won't believe", "you wont believe", "won't believe", "shocking", "g
         "doctors hate", "breaking"]
 _URL = re.compile(r"(https?://|www\.)\S+", re.I)
 _NUMBER = re.compile(r"\d[\d,.]*")
+_WORD = re.compile(r"[^\W\d_][\w'’-]*", re.UNICODE)
+TITLES = 5
 
 
 @dataclass
@@ -75,6 +78,7 @@ class HookClip:
     words: list[tuple[int, float, float, str]]  # (number, start, end, word) around the clip
     clip_start: float
     clip_end: float
+    known: str = ""  # other text a title may take names from: the source video's title, the creator
 
 
 def no_links(text: Any, limit: int = TEXT_MAX) -> str:
@@ -82,8 +86,27 @@ def no_links(text: Any, limit: int = TEXT_MAX) -> str:
     return out[:limit].strip()
 
 
-def clickbait_problems(title: str, said: str) -> list[str]:
-    """Why this title would claim more than the clip shows, or []."""
+def _unheard_names(title: str, heard: str) -> list[str]:
+    """Capitalised words inside the title (names, places, games) that are not heard in the clip or found in
+    `heard`. A title written in Title Case says nothing about names, so it is not checked this way."""
+    words = _WORD.findall(title)
+    inner = words[1:]
+    if not inner or sum(w[0].isupper() for w in inner) / len(inner) > 0.5:
+        return []
+    known = {w.lower().strip("'’") for w in _WORD.findall(heard)}
+    out = []
+    for w in inner:
+        base = w.lower().strip("'’")
+        for end in ("'s", "’s"):
+            base = base.removesuffix(end)
+        if w[0].isupper() and len(w) > 2 and not w.isupper() and base not in known and w not in out:
+            out.append(w)
+    return out
+
+
+def clickbait_problems(title: str, said: str, known: str = "") -> list[str]:
+    """Why this title would claim more than the clip shows, or []. `known` is other text the title may draw
+    names from (the source video's title, the creator)."""
     low = title.lower()
     problems = [f"bait phrase “{p}”" for p in BAIT if p in low]
     letters = [c for c in title if c.isalpha()]
@@ -95,6 +118,8 @@ def clickbait_problems(title: str, said: str) -> list[str]:
     for n in _NUMBER.findall(title):
         if n.replace(",", "") not in heard:
             problems.append(f"the number {n} is not said in the clip")
+    for name in _unheard_names(title, f"{said} {known}"):
+        problems.append(f"the name “{name}” is not said in the clip")
     return problems
 
 
@@ -116,13 +141,14 @@ Everything you write is a suggestion the creator edits. Write in {lang}.
 For each clip below give:
 - hooks: 3 different opening lines (at most {HOOK_MAX} characters) for an on-screen title in the first seconds:
   a question, a tease of the payoff, or the situation. Only what the clip really shows.
-- titles: 3 YouTube titles, at most {md.TITLE_AIM} characters, most interesting words first, without giving away
+- titles: {TITLES} YouTube titles, at most {md.TITLE_AIM} characters, most interesting words first, without giving away
   the punchline. No clickbait: no claims, numbers or names the clip does not contain, no ALL CAPS, no "!!!".
 - captions: 2 caption approaches, each with a short name and one sentence on how (for example word-by-word with
   the key word highlighted, or whole sentences).
 - summary: the story of the clip in one sentence.
 - ending: one sentence on where the clip should end so it lands (the result, the punchline or the reaction).
 - why_watch: one sentence on what keeps a viewer watching to the end.
+- key_words: up to 4 single words, exactly as said in the clip, worth emphasising in the captions.
 - start_word, end_word: if better edges would help, the numbers of the first and last words to keep (from the
   numbered words); otherwise null.
 Do not include links, credits, hashtags or part numbers; those are added separately. Do not say anything is
@@ -160,16 +186,19 @@ def edges_preview(c: HookClip, answer: dict[str, Any], context: Context | None, 
 def clean(c: HookClip, answer: dict[str, Any], *, edges: dict[str, Any] | None, by: str) -> dict[str, Any]:
     hooks = [h for h in (no_links(x, HOOK_MAX) for x in (answer.get("hooks") or [])) if h][:3]
     titles, refused = [], []
-    for raw in (answer.get("titles") or [])[:3]:
+    for raw in (answer.get("titles") or [])[:TITLES]:
         t = md.clean_title(no_links(raw, md.TITLE_MAX), 1, 1)
-        why = clickbait_problems(t, c.said)
+        why = clickbait_problems(t, c.said, c.known)
         (refused if why else titles).append({"text": t, "problems": why} if why else t)
     captions = []
     for cap in (answer.get("captions") or [])[:2]:
         if isinstance(cap, dict) and cap.get("name"):
             captions.append({"name": no_links(cap["name"], 60), "how": no_links(cap.get("how"), 200)})
+    from .captions import clean_key_words
+
     return {
         "hooks": hooks, "titles": titles, "refused_titles": refused, "captions": captions,
+        "key_words": clean_key_words([str(w) for w in (answer.get("key_words") or [])][:8], c.said),
         "summary": no_links(answer.get("summary")), "ending": no_links(answer.get("ending")),
         "why_watch": no_links(answer.get("why_watch")), "edges": edges, "by": by, "edited": False,
     }

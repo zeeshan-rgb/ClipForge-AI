@@ -44,6 +44,8 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 API = "https://www.googleapis.com/youtube/v3"
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
+THUMBNAIL_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
+THUMBNAIL_MAX = 2 * 1024 * 1024
 CHUNK = 8 * 1024 * 1024  # a multiple of 256 KiB, as resumable uploads require
 
 CATEGORIES = {"20": "Gaming", "24": "Entertainment", "23": "Comedy", "22": "People & Blogs", "17": "Sports",
@@ -538,6 +540,22 @@ def set_publish_at(settings, http: httpx.Client, video_id: str, publish_at: str 
     if resp.status_code != 200:
         raise YouTubeError(f"Could not change the publish time: {_google_error(resp)}")
     return resp.json().get("status") or {}
+
+
+def set_thumbnail(settings, http: httpx.Client, video_id: str, path: Path) -> dict[str, Any]:
+    """Send the owner's thumbnail for one of their videos (thumbnails.set). Sent once when the owner asks;
+    a refusal (an unverified channel, a Short YouTube does not take one for) is reported, never retried."""
+    data = path.read_bytes()
+    if len(data) > THUMBNAIL_MAX:
+        raise Refused("The thumbnail is over YouTube's 2 MB limit.")
+    token = access_token(settings, http)
+    resp = http.post(THUMBNAIL_URL, params={"videoId": video_id, "uploadType": "media"},
+                     headers={**_auth(token), "Content-Type": "image/jpeg"}, content=data)
+    if resp.status_code != 200:
+        if resp.status_code in (400, 403, 404, 429):
+            raise Refused(f"YouTube did not take the thumbnail: {_google_error(resp)}")
+        raise YouTubeError(f"Could not send the thumbnail: {_google_error(resp)}")
+    return resp.json()
 
 
 def shorts_url(video_id: str) -> str:

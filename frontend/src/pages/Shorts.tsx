@@ -548,7 +548,7 @@ export default function Shorts() {
   return (
     <>
       <PageHeader
-        title="Generated Shorts"
+        title="YouTube publishing"
         subtitle="Approved and rendered Shorts: quality checks, title, description and hashtags, and export."
       />
       <ScheduleCard />

@@ -41,6 +41,9 @@ class Project(Base):
     rights_restrictions: Mapped[str | None] = mapped_column(Text, default=None)
     # the streamer whose recorded permission this project relies on (Permissions page)
     permission_id: Mapped[int | None] = mapped_column(Integer, default=None)
+    # 11.7: what the source is (the platform's video id, or size, length and a hash of a local file's ends),
+    # so the same video is not made into a second project without the owner saying so
+    fingerprint: Mapped[str | None] = mapped_column(String(80), default=None)
 
     options: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     media: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
@@ -82,13 +85,15 @@ class Job(Base):
         ForeignKey("projects.id", ondelete="CASCADE"), default=None, index=True
     )
     kind: Mapped[str] = mapped_column(String(40))
-    # queued | running | done | failed | cancelled
+    # queued | running | paused | done | failed | cancelled
     status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
     progress: Mapped[float] = mapped_column(Float, default=0.0)
     error: Mapped[str | None] = mapped_column(Text, default=None)
     params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    # 11.7: higher runs first (then oldest); a paused job has status "paused"
+    priority: Mapped[int | None] = mapped_column(Integer, default=0)
 
     project: Mapped[Project | None] = relationship(back_populates="jobs")
     stages: Mapped[list[JobStage]] = relationship(
@@ -171,8 +176,26 @@ class Clip(Base):
     title_overlay: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     # Phase 12: "Suggest hooks" ideas (hooks, titles, captions, story, edges), editable; nothing applied by itself
     suggestions: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    # 11.4: thumbnail candidates (real frames, ranked), the owner's design and its files, and any upload
+    thumbnail: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    # 11.5: the owner's edit layer (new bounds, caption word fixes) over the AI's cut; see clip_edits.py
+    edits: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
 
     project: Mapped[Project] = relationship(back_populates="clips")
+
+
+class ClipRevision(Base):
+    """One saved state of a clip's edits (11.5): the AI's version, each save, and each restore."""
+
+    __tablename__ = "clip_revisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    clip_id: Mapped[int] = mapped_column(Integer, index=True)  # no foreign key: kept if a re-cut replaces the clip
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    kind: Mapped[str] = mapped_column(String(20))  # ai | edit | restore
+    edits: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    segments: Mapped[list[Any] | None] = mapped_column(JSON, default=None)
+    note: Mapped[str | None] = mapped_column(Text, default=None)
 
 
 class TranscriptSegment(Base):
@@ -253,6 +276,19 @@ class Track(Base):
     licence_note: Mapped[str | None] = mapped_column(Text, default=None)
     attribution: Mapped[str | None] = mapped_column(Text, default=None)
     added_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class BrandProfile(Base):
+    """A creator brand kit (11.6): caption look, layout, title tone, thumbnail look and a logo watermark."""
+
+    __tablename__ = "brand_profiles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    data: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)  # brand.Profile, less the name
+    logo: Mapped[str | None] = mapped_column(String(120), default=None)  # a file in data\brand\<id>
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class Setting(Base):

@@ -19,7 +19,7 @@ from .system import _DEFAULTS_KEY, _rescore_all
 router = APIRouter(prefix="/api/learning", tags=["learning"])
 
 Window = Literal["d7", "d28"]
-Metric = Literal["views", "averageViewPercentage"]
+Metric = Literal["views", "averageViewPercentage", "retention3s"]
 
 
 def _defaults(s) -> dict:

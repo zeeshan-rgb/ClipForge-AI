@@ -57,6 +57,12 @@ def _mean(rows: list[dict], key: str, note: str | None = None) -> dict:
     return figure(round(sum(vals) / len(vals), 2) if vals else None, "actual", len(vals), len(rows), note)
 
 
+def _percent(f: dict) -> dict:
+    if f.get("value") is not None:
+        f["value"] = round(f["value"] * 100, 1)
+    return f
+
+
 def latest_stats(s: Session) -> dict[str, VideoStat]:
     latest: dict[str, VideoStat] = {}
     for row in s.scalars(select(VideoStat).order_by(VideoStat.day)):
@@ -123,6 +129,8 @@ def overview(settings, s: Session, now: datetime | None = None) -> dict[str, Any
         "averageViews": _mean(with_data, "views", "Average views per Short"),
         "averageViewPercentage": _mean(with_data, "averageViewPercentage", "Average of each Short's figure"),
         "averageViewDuration": _mean(with_data, "averageViewDuration", "Seconds; average of each Short's figure"),
+        "retention3s": _percent(_mean(with_data, "retention3s", "Share of viewers still watching 3 seconds in, "
+                                       "average of each Short's figure; above 100% means the opening was replayed")),
         "swipedAway": figure(None, "unavailable", note=an.NOT_IN_API["swipedAway"]),
     }
     ranked = [i for i in items if not i["too_new"] and i["views_per_day"]["value"] is not None]

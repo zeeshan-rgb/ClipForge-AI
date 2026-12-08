@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { type ReactNode, useEffect, useState } from 'react'
 import { api, type ProjectOptions } from '../api'
-import { MusicLibrary } from '../components/MusicLibrary'
 import { OptionsForm, optionsError } from '../components/OptionsForm'
 import { YouTubeChannel } from '../components/YouTubeChannel'
 import { SCORE_LABEL, SCORE_SOURCE_LABEL } from '../format'
@@ -245,7 +245,7 @@ function SelfTest() {
   const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => api.jobs() })
   const start = useMutation({ mutationFn: () => api.selfTest(6) })
   const latest = jobs.data?.find((j) => j.kind === 'selftest')
-  const busy = latest?.status === 'running' || latest?.status === 'queued'
+  const busy = latest?.status === 'running' || latest?.status === 'queued' || latest?.status === 'paused'
 
   return (
     <Section
@@ -288,7 +288,7 @@ export default function Settings() {
             <dl className="divide-y divide-line">
               <Row label="ClipForge AI">Version {s.version}</Row>
               <Row label="FFmpeg">
-                {s.ffmpeg && s.ffprobe ? <Badge tone="good">Installed · {s.ffmpeg}</Badge> : <Badge tone="bad">Missing</Badge>}
+                {s.ffmpeg && s.ffprobe ? <><Badge tone="good">Installed</Badge> <span className="break-all text-xs text-faint">{s.ffmpeg}</span></> : <Badge tone="bad">Missing</Badge>}
               </Row>
               <Row label="Python">{s.python}</Row>
               <Row label="Data folder">{s.data_dir}</Row>
@@ -323,6 +323,13 @@ export default function Settings() {
 
           <YouTubeChannel />
 
+          <Section title="Moved">
+            <p className="text-sm text-soft">
+              Brand kits and the music library have their own pages now: <Link className="text-ink underline" to="/brand">Brand kit</Link>
+              {' '}and <Link className="text-ink underline" to="/music">Music library</Link>.
+            </p>
+          </Section>
+
           <Section title="Not built yet">
             <ul className="space-y-2 text-sm text-soft">
               <li>Choosing the AI provider and models here (set in the .env file for now)</li>
@@ -341,9 +348,6 @@ export default function Settings() {
           </Section>
           <SelfTest />
         </div>
-      </div>
-      <div className="mt-6">
-        <MusicLibrary />
       </div>
     </>
   )

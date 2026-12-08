@@ -11,6 +11,7 @@ from sqlalchemy import select
 from .. import hooks as hk
 from .. import metadata as md
 from ..context import AppContext, get_ctx
+from ..jobs.engine import ACTIVE_JOB
 from ..models import Clip, Job, Moment, Project, iso, utcnow
 from ..title_overlay import TitleOverlay
 from .projects import clip_to_dict
@@ -54,7 +55,7 @@ def suggest_hooks(project_id: int, body: SuggestRequest, ctx: AppContext = Depen
     with ctx.session() as s:
         if s.get(Project, project_id) is None:
             raise HTTPException(404, "Project not found")
-        busy = s.scalars(select(Job).where(Job.project_id == project_id, Job.status.in_(("queued", "running")))).first()
+        busy = s.scalars(select(Job).where(Job.project_id == project_id, Job.status.in_(ACTIVE_JOB))).first()
         if busy is not None:
             raise HTTPException(409, "This project is still processing. Wait for it to finish first.")
         ids = {c.id for c in s.scalars(select(Clip).where(Clip.project_id == project_id))}
@@ -146,3 +147,71 @@ def use_suggestion(project_id: int, clip_id: int, body: Use, ctx: AppContext = D
         data = clip_to_dict(clip)
     ctx.bus.publish({"type": "project", "id": project_id})
     return {**data, "note": note}
+
+
+# ---- 11.3: key words and translated captions -------------------------------------------------------
+
+class KeyWords(BaseModel):
+    words: list[str] = Field(default_factory=list, max_length=10)
+
+
+def _busy(s, project_id: int) -> bool:
+    return s.scalars(select(Job).where(Job.project_id == project_id, Job.status.in_(ACTIVE_JOB))).first() is not None
+
+
+@router.put("/{project_id}/clips/{clip_id}/key-words")
+def set_key_words(project_id: int, clip_id: int, body: KeyWords, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """The words the owner wants emphasised in this clip's captions. Only words said in the clip are kept;
+    the captions are made again (no re-cut, no AI)."""
+    from ..captions import clean_key_words
+
+    with ctx.session() as s:
+        clip = s.get(Clip, clip_id)
+        if clip is None or clip.project_id != project_id:
+            raise HTTPException(404, "Clip not found")
+        if _busy(s, project_id):
+            raise HTTPException(409, "This project is still processing. Wait for it to finish first.")
+        said = " ".join(w["w"] for ln in (clip.captions or {}).get("lines") or [] for w in ln.get("words") or [])
+        kept = clean_key_words(body.words, said)
+        dropped = [w for w in body.words if w.strip() and w.strip().lower().strip(".,!?\"'") not in kept]
+        clip.captions = {**(clip.captions or {}), "chosen_key_words": kept}
+        s.commit()
+    job = ctx.worker.enqueue("caption", project_id=project_id, params={"clip_ids": [clip_id]})
+    return {"key_words": kept, "not_said": dropped, "job": job}
+
+
+class TranslateRequest(BaseModel):
+    language: str = Field(min_length=2, max_length=40)
+    consent: bool
+    clip_ids: list[int] | None = Field(default=None, max_length=30)
+
+
+@router.post("/{project_id}/translate")
+def translate(project_id: int, body: TranslateRequest, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Send the clips' caption lines to the AI for translation, only with the owner's consent. The original
+    captions stay; turn on "translated captions" in the caption style to burn the translation in."""
+    if body.consent is not True:
+        raise HTTPException(422, "Nothing is sent without your consent.")
+    with ctx.session() as s:
+        if s.get(Project, project_id) is None:
+            raise HTTPException(404, "Project not found")
+        if _busy(s, project_id):
+            raise HTTPException(409, "This project is still processing. Wait for it to finish first.")
+        clips = [c for c in s.scalars(select(Clip).where(Clip.project_id == project_id))
+                 if (c.captions or {}).get("lines") and (body.clip_ids is None or c.id in body.clip_ids)]
+        if not clips:
+            raise HTTPException(409, "There are no captions to translate yet.")
+    return ctx.worker.enqueue("translate", project_id=project_id,
+                              params={"language": " ".join(body.language.split()), "clip_ids": [c.id for c in clips]})
+
+
+@router.delete("/{project_id}/clips/{clip_id}/translation")
+def delete_translation(project_id: int, clip_id: int, ctx: AppContext = Depends(get_ctx)) -> dict:
+    with ctx.session() as s:
+        clip = s.get(Clip, clip_id)
+        if clip is None or clip.project_id != project_id:
+            raise HTTPException(404, "Clip not found")
+        had = "translation" in (clip.captions or {})
+        clip.captions = {k: v for k, v in (clip.captions or {}).items() if k != "translation"}
+        s.commit()
+    return {"deleted": had}

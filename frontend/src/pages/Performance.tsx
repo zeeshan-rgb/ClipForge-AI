@@ -85,6 +85,7 @@ function Body({ p }: { p: Perf }) {
             <Card label="Average views per Short" f={p.cards.averageViews} digits={1} />
             <Card label="Average percentage viewed" f={p.cards.averageViewPercentage} digits={1} suffix="%" />
             <Card label="Average view duration" f={p.cards.averageViewDuration} digits={1} suffix=" s" />
+            <Card label="Still watching at 3 s (average)" f={p.cards.retention3s} digits={0} suffix="%" />
             <Card label="Likes" f={p.cards.likes} />
             <Card label="Comments" f={p.cards.comments} />
           </div>
@@ -193,6 +194,9 @@ function Totals({ t }: { t: DayFigures }) {
           </div>
         ))}
       </div>
+      {t.sources.subscriberCount !== 'estimated' && typeof t.metrics.subscriberCount_why === 'string' && (
+        <p className="mt-3 text-xs text-soft">Subscribers (total) is unavailable: {t.metrics.subscriberCount_why}</p>
+      )}
       {t.sources.subscriberCount === 'estimated' && (
         <p className="mt-3 text-xs text-faint">YouTube rounds the subscriber total to three significant figures; gains and losses are exact.</p>
       )}
@@ -273,6 +277,7 @@ function ShortRow({ s }: { s: PerformanceShort }) {
       <td className="py-2 pr-3 text-right tabular-nums">{num(s.metrics.views)}</td>
       <td className="py-2 pr-3 text-right tabular-nums">{num(s.views_per_day.value, 1)}</td>
       <td className="py-2 pr-3 text-right tabular-nums">{s.metrics.averageViewPercentage == null ? '—' : `${num(s.metrics.averageViewPercentage, 1)}%`}</td>
+      <td className="py-2 pr-3 text-right tabular-nums">{s.metrics.retention3s == null ? '—' : `${num(s.metrics.retention3s * 100, 0)}%`}</td>
       <td className="py-2 text-right tabular-nums">{s.score ?? '—'}</td>
     </tr>
   )
@@ -287,6 +292,7 @@ function Table({ rows }: { rows: PerformanceShort[] }) {
           <th className="pb-2 text-right font-medium">Views</th>
           <th className="pb-2 text-right font-medium" title="Views ÷ days since it went public">Views / day</th>
           <th className="pb-2 text-right font-medium">Avg viewed</th>
+          <th className="pb-2 text-right font-medium" title="Share of viewers still watching 3 seconds in (YouTube's audienceWatchRatio). Above 100% means people replayed the opening.">At 3 s</th>
           <th className="pb-2 text-right font-medium" title="ClipForge's moment score: an estimate, not a prediction">Moment score</th>
         </tr>
       </thead>

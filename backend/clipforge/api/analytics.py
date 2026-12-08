@@ -15,6 +15,7 @@ from sqlalchemy import select
 from .. import analytics as an
 from .. import youtube as yt
 from ..context import AppContext, get_ctx
+from ..jobs.engine import ACTIVE_JOB
 from ..models import Job, iso, utcnow
 from .youtube import _page
 
@@ -112,7 +113,7 @@ def fetch(body: FetchRequest | None = None, ctx: AppContext = Depends(get_ctx)) 
         why = an.fetch_blocker(ctx.settings, s)
         if why:
             raise HTTPException(409, why)
-        running = s.scalars(select(Job).where(Job.kind == "analytics", Job.status.in_(("queued", "running")))).first()
+        running = s.scalars(select(Job).where(Job.kind == "analytics", Job.status.in_(ACTIVE_JOB))).first()
         if running is not None:
             return {"cached": False, "job_id": running.id}
         if not refresh and an.fetched_today(s, utcnow().date()):

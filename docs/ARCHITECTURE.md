@@ -711,12 +711,41 @@ requests.
   out again from the current figures. The `explain` job rebuilds the text and
   refuses unless its hash matches the one the owner consented to.
 
+**As built, Phase 11 (2026-12-09).**
+- New tables `brand_profiles` (11.6) and `clip_revisions` (11.5; no foreign
+  key, so a re-cut can move a clip's history to its new id). New nullable
+  columns `clips.thumbnail` (11.4), `clips.edits` (11.5) and
+  `jobs.priority` (11.7). All added in place after the checked backup.
+- Scene understanding (`scene.py`, `api/scene.py`) reads only what the
+  framing and video-signals stages stored: face tracks and people counts from
+  the face scans, and cuts, fades and camera moves from `video_signals.json`
+  (`analysis/video_signals.py` now keeps a brightness series, fades, and
+  whole-picture shifts by phase correlation). No AI; every event says
+  `source: measured`.
+- The manual edit layer (`clip_edits.py`, `api/edits.py`) is an input to the
+  existing stages, not a second render path: it sets the clip's segments, and
+  `_overlays` applies the word fixes before the captions are built and uses
+  the clip's own caption style if it has one; `plan_project_music` uses its
+  own music level. The `edit`
+  job is cut → music → framing → captions for the named clips.
+- Thumbnails (`thumbnails.py`), brand kits (`brand.py`, a watermark placed by
+  the same obstacle check as the opening title), caption intelligence
+  (`captions.py`: masks, key words, dimmed unsure words, a phrase-timed
+  translation track) and the queue controls are described in TASKS.md.
+
 ## 12. Frontend
 
 React + TypeScript + Tailwind, six pages: Dashboard, New Project, AI Analysis
 (timeline with scored moments), Clip Editor, Generated Shorts (approve, reject,
 regenerate, export), Settings. Progress arrives over a WebSocket so long jobs
 show live stage-by-stage status.
+
+Since 11.10 (2026-12-09) the navigation is grouped: Create (Overview, New
+project, Projects, Detected moments, Processing queue, Clip editor), Library (Music library,
+Brand kit), Publish (YouTube publishing, Performance) and Account
+(Permissions, Settings). Below the `md` breakpoint the side menu becomes a
+drawer opened from a top bar. Grid columns may shrink below their content
+(`index.css`), so long names truncate instead of widening the page.
 
 ## 13. Expected performance on this machine
 

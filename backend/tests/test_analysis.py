@@ -199,7 +199,8 @@ def test_a_prepared_video_is_analysed(client, sample_video, fake_stt):
         "chunks_done": 1, "lines": 1, "language": "en", "model": "fake-stt", "done": True,
         "unworded": [],  # the stand-in has no speech detector
     }
-    assert ready["analysis"]["video"] == {"cuts": 0}
+    assert ready["analysis"]["video"] == {"cuts": 0, "fades": 0, "camera_moves": 0}
+    assert ready["analysis"]["scene"]["source"] == "measured"
     assert ready["analysis"]["audio"]["events"] == 0
 
     signals = client.get(f"/api/projects/{project['id']}/signals").json()

@@ -673,16 +673,45 @@ Limits:
   alone would need less.
 - No custom thumbnail, schedule or playlist yet.
 
-## Phase 11 — Creator Studio — approved 2026-11-17, in progress
+## Phase 11 — Creator Studio — done 2026-12-09
 
 Ten milestones, planned in [PHASE11_PLAN.md](PHASE11_PLAN.md) and approved by
-the owner with every proposal adopted. YouTube Shorts only.
+the owner with every proposal adopted. YouTube Shorts only. Per-item detail,
+including what was left out and why, is in [TASKS.md](TASKS.md).
 
 | Milestone | State |
 | --- | --- |
 | 11.9 YouTube Shorts optimisation | Done: server-side Shorts checklist enforced by upload and publish, edited text sent to uploaded videos; 23 tests |
-| 11.1 Advanced viral intelligence | Done: 4 new categories, hook score, measured sound and picture quality, transcript context check, flags, movement-burst candidates, duplicates by words; 22 tests; live on two openly licensed videos (details in PHASE11_PLAN.md) |
-| 11.2–11.8, 11.10 | Not started |
+| 11.1 Advanced viral intelligence | Done: 4 new categories, hook score, measured sound and picture quality, transcript context check, flags, movement-burst candidates, duplicates by words; 22 tests; live on two openly licensed videos |
+| 11.2 Scene understanding | Done in part: face tracks, people over time, fades and sudden camera moves, all measured; no AI frame events or speaker guess; 5 tests |
+| 11.3 Caption intelligence | Done: Podcast and Storytelling presets, swear-word mask, key words, dimmed unsure words, consented translation track; 6 tests |
+| 11.4 Title, description and thumbnail studio | Done: ranked real frames, owner's design at two sizes, sent to YouTube on request, names and numbers checked in titles; 8 tests |
+| 11.5 Manual clip editor | Done in part: bounds checked by Smart Duration with a recorded override, word fixes keeping timing, per-clip caption style and music level, revisions and exact restore, edits kept through a re-cut; no camera offset or join transitions; 5 tests |
+| 11.6 Creator brand kit | Done: profiles, logo watermark placed clear of faces and text, title tone; 6 tests |
+| 11.7 Batch processing | Done: several links or files at once, queue order, pause and resume, duplicate check |
+| 11.8 Performance feedback loop | Built as Phase 12 |
+| 11.10 Unified creator studio | Done in part: grouped navigation, Detected moments, Processing queue, Music library and Brand kit pages, phone width; captions and thumbnails stay in the Clip editor |
+
+- Gate tested (2026-12-09): the full suite, 690 passed and 3 failed in 33
+  minutes; the 3 were fixed and their files rerun with every test the late
+  changes touch (46, then 5 and 178 passed). `npm run build`. A browser check
+  of each new part on the `clipforge-test` server with Tears of Steel: scene
+  counts, a mid-sentence end flagged, a real edit saved and rendered, the
+  history, every section at 375 px, the phone menu, Detected moments, the
+  per-clip style and music controls, and the hashtag field.
+- Failed and fixed:
+  - the end date of a permission was compared with UTC's date, so between
+    local midnight and 05:00 (Pakistan) an expired permission still counted
+    as valid; now the local date (`rights.publish_status`);
+  - OpenCV's `phaseCorrelate` changes its inputs in place, which spoiled the
+    camera-move check;
+  - a still shot with moving content counted as a camera move (now the shift
+    must explain most of the change);
+  - five pages scrolled sideways at 375 px;
+  - saving only a style change of a short AI cut was refused by the length
+    check (now only moved bounds are checked);
+  - `test_clips` expected the old re-cut summary.
+- Not done: see TASKS.md under 11.2, 11.5 and 11.10.
 
 ## Phase 12 — Performance Intelligence — Stages 1–7 built 2026-12-08
 
@@ -701,8 +730,9 @@ Plan, gates and results: [PHASE12_PLAN.md](PHASE12_PLAN.md) (sections 8 and 9).
 
 ## Later
 
-Scheduling, multiple channels, batch VOD queues, analytics feedback into
-scoring, thumbnail and title testing, more caption languages.
+Multiple channels, thumbnail and title A/B testing, a manual camera offset
+and join transitions in the clip editor, AI frame events (would need the
+owner's decision, since framing never calls the AI).
 
 ## Dependencies (all on D:)
 

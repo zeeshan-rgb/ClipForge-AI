@@ -27,7 +27,7 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader
-        title="Dashboard"
+        title="Overview"
         subtitle="Long videos in, reviewed Shorts out."
         actions={
           <Link to="/new" className="btn btn-primary">
@@ -53,7 +53,7 @@ export default function Dashboard() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-5">
         <div className="lg:col-span-3">
-          <Section title="Processing">
+          <Section title="Processing" aside={<Link className="text-xs text-soft hover:text-ink" to="/queue">Whole queue</Link>}>
             {s.active_jobs.length === 0 ? (
               <Empty title="Nothing is processing">Start a project and its progress shows here, stage by stage.</Empty>
             ) : (

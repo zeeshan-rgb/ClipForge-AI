@@ -285,7 +285,7 @@ export default function ProjectDetail() {
   const m = p.media
   const meta = p.source_meta
   const latestJob = jobs.data?.[0]
-  const jobActive = latestJob?.status === 'running' || latestJob?.status === 'queued'
+  const jobActive = latestJob?.status === 'running' || latestJob?.status === 'queued' || latestJob?.status === 'paused'
   const isLink = p.source_kind !== 'local'
   const canAttach = isLink && !jobActive && (p.status === 'needs_rights' || p.status === 'failed')
 

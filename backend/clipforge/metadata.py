@@ -77,6 +77,7 @@ class Source:
     rights_status: str
     language: str | None = None
     required_hashtags: list[str] = field(default_factory=list)  # a streamer's or campaign's must-have tags
+    tone: str | None = None  # the brand kit's tone for titles (11.6), in the owner's words
 
 
 @dataclass
@@ -112,7 +113,7 @@ For each clip below write:
   those are added separately.
 - hashtags: 3 to 6 relevant hashtags, each one word, without spaces, starting with #. Do not include #Shorts.
 - pinned_comment: one short question in {lang} that invites viewers to reply, about this clip.
-Do not say the clip is official, licensed, fair use or approved by anyone. Do not mention part numbers;
+{f"The creator wants this tone: {source.tone}. Keep to it, within the rules above." + chr(10) if source.tone else ""}Do not say the clip is official, licensed, fair use or approved by anyone. Do not mention part numbers;
 they are added separately.
 
 {chr(10).join(blocks)}
@@ -226,7 +227,16 @@ def write(
         tags = clean_hashtags(list(a.get("hashtags") or []), c.category, source.required_hashtags)
         notes = []
         title = clean_title(a["title"], c.part, c.parts)
-        if len(" ".join(str(a["title"]).split())) > TITLE_AIM:
+        from .hooks import clickbait_problems  # here: hooks imports this module
+
+        known = " ".join(x for x in (source.title, source.original_title, source.creator, source.channel) if x)
+        problems = clickbait_problems(re.sub(r"\s*\(Part \d+/\d+\)$", "", title), c.said, known)
+        if problems:  # the AI's title claims more than the clip shows: a plain one, and why
+            fallback = plain(c, source, credit, "")
+            title = fallback.title
+            notes.append(f"The AI's title “{' '.join(str(a['title']).split())[:TITLE_MAX]}” was not used: "
+                         f"{'; '.join(problems)}. A plain title was made; edit it or ask for it again.")
+        if not problems and len(" ".join(str(a["title"]).split())) > TITLE_AIM:
             notes.append(f"The title was shortened to {TITLE_AIM} characters.")
         out[c.id] = Written(
             title=title,

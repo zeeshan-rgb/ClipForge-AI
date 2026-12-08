@@ -689,3 +689,17 @@ def make_thumbnail(settings: Settings, src: Path, dest: Path, at_seconds: float)
     if not dest.is_file() or dest.stat().st_size == 0:
         raise MediaError("Could not read a frame from the video")
     return dest
+
+
+def file_fingerprint(path: Path, chunk: int = 1024 * 1024) -> str:
+    """A local video's identity without reading it all: its size and a hash of its first and last MB."""
+    import hashlib
+
+    size = path.stat().st_size
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        h.update(f.read(chunk))
+        if size > chunk:
+            f.seek(max(chunk, size - chunk))
+            h.update(f.read(chunk))
+    return f"file:{size}:{h.hexdigest()[:20]}"

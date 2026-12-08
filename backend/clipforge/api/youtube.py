@@ -25,6 +25,7 @@ from .. import schedule
 from .. import youtube as yt
 from ..context import AppContext, get_ctx
 from ..rights import PUBLISHABLE, publish_status, rights_info
+from ..jobs.engine import ACTIVE_JOB
 from ..models import Clip, Job, Project, Setting, iso, utcnow
 from ..pipelines import YOUTUBE_DEFAULTS_KEY, youtube_defaults
 from ..schemas import project_to_dict
@@ -180,7 +181,7 @@ def set_defaults(body: Defaults, ctx: AppContext = Depends(get_ctx)) -> dict:
 
 def _busy(s, project_id: int) -> bool:
     return bool(s.scalar(select(func.count(Job.id)).where(Job.project_id == project_id,
-                                                         Job.status.in_(("queued", "running")))))
+                                                         Job.status.in_(ACTIVE_JOB))))
 
 
 @router.post("/projects/{project_id}/upload")

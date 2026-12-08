@@ -36,14 +36,129 @@ Shorts only.
         understanding is 11.2);
       - picture quality and the context check are unproven on poor footage;
       - nothing has run on real stream or game footage yet.
-- [ ] 11.2 Scene understanding
-- [ ] 11.3 Caption intelligence
-- [ ] 11.4 Title, description and thumbnail studio
-- [ ] 11.5 Manual clip editor
-- [ ] 11.6 Creator brand kit
-- [ ] 11.7 Batch processing
-- [ ] 11.8 Performance feedback loop
-- [ ] 11.10 Unified creator studio
+- [~] 11.2 Scene understanding (2026-12-09), from local measurement only (no
+      AI). People: the framing face scan is followed sample to sample as tracks
+      (closest to where each face was heading, so two faces that cross keep
+      their own track; a missed sample does not split one), and the number of
+      people on screen over time (one-sample blips smoothed). Transitions: hard
+      cuts as before, plus fades to and from black (a steady 0.5–2 s change in
+      brightness) and sudden camera moves (phase correlation on the 64×36
+      frames, counted only when the shift explains most of the change between
+      frames, so movement inside a still shot is not a camera move). Each event
+      has `source: measured` and a confidence. `GET /api/projects/{id}/scene`,
+      `analysis.scene`, `clips.framing.tracks`; the analysis timeline draws
+      fades and camera moves, and the Clip editor's Framing section lists
+      people and the clip's transitions. Tests: `test_scene.py` (5: crossing
+      faces, a missed sample, fades from brightness, generated fades and a pan,
+      a busy still shot that is not a pan, the API); framing and analysis
+      tests still pass. Checked on Tears of Steel: 9 fades and 14 camera moves
+      in 12 minutes; spot-checked frames were real fades and tilts. Not built:
+      AI frame events (explosion, win, celebration...) and the AI vision
+      provider (framing must not call the AI, and the AI layer takes no
+      images); the active-speaker guess (the stored scan keeps face boxes,
+      not mouth landmarks); framing does not yet use the tracks to choose who
+      to follow, and moments do not use the new events. Videos analysed
+      before this have no fades or camera moves until "Run analysis again"
+      (which also asks the AI to pick moments again).
+- [x] 11.3 Caption intelligence (2026-12-09). Presets Podcast and
+      Storytelling. Caption style options: mask swear words (first letter kept,
+      "f***"; word count and timing unchanged; flagged in the caption checks),
+      show unsure words fainter, and use a translated track. Key words: the
+      owner picks them in the Clip editor (typed, or from "Suggest hooks",
+      which now proposes up to 4); only words said in the clip are kept and
+      they are drawn in the emphasis colour; re-captioning only, no AI.
+      Translation: "Translate" in the Clip editor sends that clip's caption
+      lines with the owner's consent (one AI request, its own job); the
+      translation is stored beside the original, phrase-timed to the original
+      lines, burned in only when the style asks, never mixed with the original,
+      and the original is shown if it no longer matches the lines. Tests:
+      `test_caption_intelligence.py` (6); Phase 6 caption tests still pass.
+      Not done: AI-suggested emoji (left out: it would add text that was not
+      said); "emotion" punch beyond the existing shouted-word colour; the
+      translation label is in the caption checks, not on screen.
+- [x] 11.4 Title, description and thumbnail studio (2026-12-09).
+      Thumbnails (Clip editor → Thumbnail): 12 real frames of the final Short,
+      ranked by measured sharpness, light, face size and no caption or opening
+      title on screen (no AI, nothing generated); the owner picks one, adds
+      optional words, font, colour and the project's logo; FFmpeg draws it at
+      1280×720 and 1080×1920, under 2 MB; both go into the export folder;
+      "Send to YouTube" calls `thumbnails.set` once for an uploaded Short and
+      shows a refusal without retrying. Titles: "Suggest hooks" now offers 5
+      titles, and every AI title (the main one too) is checked against the
+      clip: numbers and names not said in it (or in the source title) are
+      refused with the reason, the main title falling back to a plain one.
+      Tests: `test_thumbnails.py` (6) and 2 in `test_hooks.py`. Browser check
+      on Tears of Steel. Not done: eyes-open (YuNet gives eye positions only);
+      pinned-comment options stay one; names are not checked in a title
+      written in Title Case.
+- [~] 11.5 Manual clip editor (2026-12-09). Clip editor → Edit the cut:
+      move the start and end (number boxes, ±0.1 s, or click a word to start
+      before it or end after it). Each change is checked by the Smart Duration
+      rules: inside a word or mid-sentence needs "Cut here anyway", which is
+      recorded with the clip; under 3 s, over 180 s or past the video's end
+      is never saved. Caption words can be fixed one for one: each keeps its
+      timing, is shown as changed by the owner (`captions.edited_words`, heard
+      and shown), and cannot add or drop a word. Every save and restore is a
+      revision (`clip_revisions`); the AI's cut is the first and is restored
+      exactly. The edit layer (`clips.edits`) sets the clip's segments, and
+      the "edit" job runs the usual cut, music, framing and caption stages, so
+      the final render and quality checks are the same as for any clip.
+      Re-cutting the project keeps the edits on the same moment and part
+      (their history moves with them); if the moment is no longer picked the
+      job says so and the revisions stay saved. Tests: `test_clip_edits.py`
+      (4: word edges, dead-air ranges and word fixes, a corrupt layer, and the
+      whole flow through the app, including the override record, revisions,
+      restore, re-cut, the final render's checks and the source file's hash).
+      Checked in the browser on Tears of Steel: a mid-sentence end flagged,
+      a sentence-end cut and one word fix saved and rendered. Also (added the same
+      day): a clip can have its own caption style and its own music level
+      (dB under speech) instead of the project's; saving only those does not
+      check the cut again. Not built: a manual camera offset and zoom, and
+      crossfade or dip-to-black at the joins (the joins stay hard cuts, as
+      before).
+- [x] 11.6 Creator brand kit (2026-12-09). Settings → Brand kits: profiles
+      (new `brand_profiles` table) with creator name, caption style, font and
+      colours, layout, a tone for the AI's titles, thumbnail font and colour,
+      and a logo watermark (corner, opacity, height). Logos are checked (PNG,
+      JPG or WebP that decodes, at most 5 MB) and kept in `data\brand\<id>`.
+      A project picks one under its clip settings: that copies the caption look
+      and layout into its options (still editable) and sets
+      `brand_profile_id`; the render then adds the watermark in a corner clear
+      of faces (every sampled frame), captions, PART label, credit, Story items
+      and the opening title for the whole clip, moving to the next clear corner
+      or leaving it off with the reason (`final.watermark`). No bottom-right
+      corner (YouTube's buttons). Deleting a profile in use asks first and
+      clears it from those projects. Tests: `test_brand.py` (6), including a
+      real final render with and without a profile. Browser check: profile
+      made in Settings, picked on New project. Not done: default music moods
+      (music has no per-project mood option).
+- [x] 11.7 Batch processing (2026-12-09). One worker still runs one job at a
+      time. Jobs have a priority (Move up) and show their place in line; Pause
+      stops a job at the next stage and Resume carries on without redoing a
+      stage (a paused job stays paused after a restart). A heavy job does not
+      start with under 3 GB free on the data drive, and says why. A second
+      project from the same video (same file by size and first/last MB, or the
+      same YouTube or Twitch video id) asks first, with "Add anyway". New
+      project takes several links or files, one per line (up to 20), each its
+      own project with the same rights and options. Tests: `test_batch.py` (7).
+      Checked in the browser: two files added at once, paused, resumed, repeat
+      refused. Not done: pausing inside a stage (transcription pauses after it
+      finishes), and no separate queue page (the queue shows in each job panel).
+- [x] 11.8 Performance feedback loop: built as Phase 12 (see PHASE12_PLAN.md).
+- [~] 11.10 Unified creator studio (2026-12-09). The navigation is grouped:
+      Create (Overview, New project, Projects, Detected moments, Processing
+      queue, Clip editor), Library (Music library, Brand kit), Publish (YouTube
+      publishing, Performance), Account (Permissions, Settings). New pages:
+      Processing queue (every job across projects, with pause, move up and
+      cancel; recent finished jobs), Music library and Brand kit (moved out of
+      Settings, which is slimmer). Renamed: Dashboard → Overview, AI analysis
+      → Projects, Generated Shorts → YouTube publishing. On a phone the menu
+      opens from a button at the top. Checked at 375 px: no page scrolls
+      sideways (fixed: grid columns that would not shrink, a long FFmpeg path,
+      the brand row's buttons, section headers that did not wrap). A Detected
+      moments page (pick a project; the same panel as on the project page,
+      with its video) was added the same day. Not built as separate pages:
+      Captions studio and Thumbnail studio stay inside the Clip editor.
 
 ## Shorts quality and growth (requested 2026-11-18)
 
@@ -317,4 +432,8 @@ under 30 setting combinations checked against real word timings.
 - [~] **Explain Performance** (Stage 6): consent preview and request built and
       tested with the stand-in AI; not tried with the real provider.
 - [x] **Strategy and experiments** (Stage 7).
-- [ ] First-3-second retention (`audienceWatchRatio`): not built.
+- [x] **First-3-second retention** (2026-12-08): one `audienceWatchRatio` query
+      per Short with views, read at 3 s into the Short; shown per Short, as a
+      card, and as a learning figure. Tested against the stand-in API.
+- [x] **Why the subscriber total is missing**: shown under Channel (not
+      connected or expired, hidden by the channel, or no channel).

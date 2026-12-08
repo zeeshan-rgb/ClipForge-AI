@@ -499,8 +499,8 @@ before the next stage starts. The owner commits and pushes.
 
 - [x] A decision record per published Short, built from data already stored,
       joined with its metrics at 7 and 28 days.
-- [ ] First-3-second retention from `audienceWatchRatio`: not built (needs one
-      extra Analytics query per Short; left for when real figures exist).
+- [x] First-3-second retention from `audienceWatchRatio` (built 2026-12-08,
+      after the stages: one query per Short with views).
 - [x] Group reports at 5 or more per group; suggestions at 10 or more; worded as
       correlation, not cause; sample sizes shown.
 - [x] Suggested changes shown as before and after, applied only by the owner,

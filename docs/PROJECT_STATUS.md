@@ -1,7 +1,25 @@
 # ClipForge AI — Project status
 
-Updated 2026-12-08 (Phase 12 Stages 2–7 built: Performance page, monetization tracker, rights states, Suggest hooks, score model 2, learning loop); phases as of Phase 9. Detail for each phase is in
+Updated 2026-12-09: Phase 11 (Creator Studio) finished. Detail for each phase is in
 [ROADMAP.md](ROADMAP.md); feature items are in [TASKS.md](TASKS.md).
+
+## 2026-12-09: Phase 11 finished
+
+Built this round: 11.7 batch processing, 11.4 thumbnails and title checks,
+11.6 brand kits, 11.3 caption intelligence, 11.2 scene understanding (measured
+only), 11.5 manual clip editor (bounds, word fixes, per-clip style and music
+level, history and restore), and 11.10 the grouped navigation with Detected
+moments, Processing queue, Music library and Brand kit pages, working at phone
+width. Also: a field for hashtags every Short must carry, and a fix to the
+permission end date (it was compared with UTC's date). Full suite 690 passed,
+3 failed and fixed (rerun); 694 tests in all.
+
+Open, needing the owner: the model 2 benchmark with the AI; the YouTube
+Analytics sign-in and first fetch; a private upload (optional); the Phase 4
+check of the moments picked; real licensed music; real stream footage.
+Left out on purpose (reasons in TASKS.md): AI frame events, a speaker guess,
+a manual camera offset, transitions at joins, separate captions and thumbnail
+pages, emoji, first-3-second retention.
 
 ## Where it stands
 
@@ -32,6 +50,8 @@ channel has not been tried yet: it needs the owner's Google Cloud client.
 | 8 | Vertical framing and rendering | Done (facecam tested on a composite, not a real stream) |
 | 9 | Quality checks, titles and descriptions, export | Done |
 | 10 | YouTube publishing | Built; refusal gate passed; private upload not done (owner chose to skip it; optional) |
+| 11 | Creator Studio | Done 2026-12-09 (some items in part; see TASKS.md) |
+| 12 | Performance Intelligence | Stages 1–7 built 2026-12-08 |
 
 ## Phase 12 — Performance Intelligence (plan: [PHASE12_PLAN.md](PHASE12_PLAN.md))
 
@@ -91,8 +111,8 @@ schedule features do nothing until the owner connects those accounts.
 A later commit from the macOS copy (2026-11-18, "Required hashtags per
 project") was applied the same day: a project option `required_hashtags` (up to
 five) that every Short's text carries first and never drops, for a streamer's or
-campaign's conditions. It is set through the project options API; there is no
-dashboard field for it yet. The 77 tests that touch the text code pass.
+campaign's conditions. It is set under a project's clip settings (dashboard field added
+2026-12-09). The 77 tests that touch the text code pass.
 
 Full check on 2026-11-19: 546 backend tests (the first full run had 6 failures
 and 1 error, all FFmpeg x264 crashes while the PC was out of memory with a

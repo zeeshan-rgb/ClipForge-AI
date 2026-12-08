@@ -167,3 +167,31 @@ def test_using_and_undoing_suggested_edges(client, sample_video, fake_ai):
     assert client.post(f"/api/projects/{project['id']}/cut").status_code == 200
     wait_ready(client, project["id"])
     assert len(fake_ai.text_tasks) + len(fake_ai.meta_tasks) + len(getattr(fake_ai, "hook_tasks", [])) == asked
+
+
+def test_names_not_heard_in_the_clip_are_refused():
+    said = "we got 3 kills and then chat went wild, gg Ninja"
+    assert hk.clickbait_problems("Ninja gets three kills", said) == []  # the first word, and heard
+    assert hk.clickbait_problems("Then Ninja's chat went wild", said) == []
+    assert "the name “Shroud” is not said in the clip" in hk.clickbait_problems("Then Shroud joins the chat", said)
+    assert hk.clickbait_problems("Then Shroud joins the chat", said, known="Shroud plays Valorant") == []
+    assert hk.clickbait_problems("Chat Goes Wild After Three Kills", said) == []  # Title Case: not read as names
+
+
+def test_an_ai_title_naming_someone_unheard_is_not_used():
+    from clipforge import metadata as md
+
+    class Reasoner:
+        name = "fake"
+
+        def ask_json(self, task, schema, check=None):
+            return {"clips": [{"id": 1, "title": "Then Shroud stole the win", "description": "d", "hashtags": [],
+                               "pinned_comment": "q"}]}
+
+    src = md.Source(title="t", original_title=None, creator=None, channel=None, platform="local", url=None,
+                    rights_status="own")
+    out = md.write(Reasoner(), [md.ClipText(1, "funny", None, "and then he stole the win", 20.0)], src, {})
+    assert "Shroud" not in out[1].title and "not said in the clip" in out[1].notes[0]
+    src.original_title = "Shroud plays ranked"
+    assert md.write(Reasoner(), [md.ClipText(1, "funny", None, "and then he stole the win", 20.0)], src,
+                    {})[1].title == "Then Shroud stole the win"

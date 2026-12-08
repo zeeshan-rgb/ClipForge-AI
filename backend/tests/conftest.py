@@ -180,6 +180,18 @@ class FakeReasoner:
             return {"patterns": [{"text": "Split-screen Shorts have had more views. See https://spam.test",
                                   "based_on": "median 900 against 100, n = 6 against 6"}],
                     "caveats": ["Twelve Shorts is a small sample."]}
+        if task.startswith("Translate the caption lines"):  # 11.3 translation
+            self.translate_tasks = getattr(self, "translate_tasks", []) + [task]
+            if getattr(self, "translate_answer", None):
+                return self.translate_answer(task)
+            out, cur = [], None
+            for row in task.splitlines():
+                if m := re.match(r"^Clip (\d+):$", row):
+                    cur = {"id": int(m.group(1)), "lines": []}
+                    out.append(cur)
+                elif cur is not None and (m := re.match(r"^\d+\. (.*)$", row)):
+                    cur["lines"].append(f"[fr] {m.group(1)}")
+            return {"clips": out}
         if "suggestions" in schema.get("properties", {}):  # Suggest hooks
             self.hook_tasks = getattr(self, "hook_tasks", []) + [task]
             ids = [int(n) for n in re.findall(r"^Clip (\d+):", task, flags=re.M)]
@@ -188,6 +200,7 @@ class FakeReasoner:
             return {"suggestions": [
                 {"id": i, "hooks": ["Chat was not ready for this", "One hello, huge reaction", "Wait for chat"],
                  "titles": ["Chat gets a warm hello", "YOU WON'T BELIEVE THIS HELLO!!!", "Hello see https://x.test"],
+                 "key_words": ["hello", "banana"],
                  "captions": [{"name": "Word by word", "how": "One word at a time, key word in yellow."},
                               {"name": "Sentences", "how": "Whole sentences, two lines."}],
                  "summary": "The streamer greets chat. More at https://spam.test", "ending": "End on the wave.",
@@ -253,6 +266,8 @@ class FakeGoogle:
         self.expected_size = 0
         self.refuse_text = False
         self.publish_at: str | None = None  # a scheduled publish time YouTube kept
+        self.thumbnails: list[tuple[str, int]] = []  # (video id, bytes) of each thumbnail received
+        self.refuse_thumbnail = False  # a channel YouTube does not take custom thumbnails from
 
     def handler(self, request):
         import httpx
@@ -279,6 +294,14 @@ class FakeGoogle:
             self.expected_size = int(request.headers["X-Upload-Content-Length"])
             self.received = b""
             return httpx.Response(200, headers={"Location": self.SESSION})
+        if url.startswith("https://www.googleapis.com/upload/youtube/v3/thumbnails/set"):
+            if self.refuse_thumbnail:
+                return httpx.Response(403, json={"error": {"message": "The authenticated user doesn't have "
+                                                           "permissions to upload and set custom video thumbnails.",
+                                                           "errors": [{"reason": "forbidden"}]}})
+            assert request.headers["Content-Type"] == "image/jpeg"
+            self.thumbnails.append((request.url.params["videoId"], len(request.content)))
+            return httpx.Response(200, json={"kind": "youtube#thumbnailSetResponse", "items": [{"default": {}}]})
         if url.startswith(self.SESSION):
             rng = request.headers["Content-Range"]
             if rng.startswith("bytes */"):

@@ -35,8 +35,9 @@ MIN_CORRELATION = 10  # Shorts before a score part is compared with the results
 WINDOWS = {"d7": (7, 3), "d28": (28, 7)}  # days after going public, and how many days late a reading may be
 WINDOW_LABEL = {"d7": "7 days", "d28": "28 days"}
 OUTCOME_METRICS = ["views", "engagedViews", "averageViewPercentage", "averageViewDuration", "likes",
-                   "subscribersGained"]
-METRIC_LABEL = {"views": "views", "averageViewPercentage": "average percentage viewed"}
+                   "subscribersGained", "retention3s"]
+METRIC_LABEL = {"views": "views", "averageViewPercentage": "average percentage viewed",
+                "retention3s": "share still watching at 3 seconds"}
 CAUTION = "Correlation, not cause: other things differ between these Shorts too."
 HISTORY_KEY = "learning_history"
 EXPLANATION_KEY = "learning_explanation"

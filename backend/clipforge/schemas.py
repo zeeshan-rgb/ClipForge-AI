@@ -62,6 +62,8 @@ class ProjectOptions(BaseModel):
     credit_tag: bool = True
     # hashtags every Short of this project must carry, for example a streamer's or a campaign's condition
     required_hashtags: list[str] = Field(default_factory=list, max_length=5)
+    # 11.6: the creator brand kit used for this project's watermark, title tone and thumbnails (None: none)
+    brand_profile_id: int | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -114,6 +116,28 @@ class ProjectCreate(BaseModel):
     options: ProjectOptions = Field(default_factory=ProjectOptions)
     # use the permission recorded for this streamer on the Permissions page
     permission_id: int | None = None
+    # 11.7: make a second project from a video that already has one
+    allow_duplicate: bool = False
+
+
+class BatchItem(BaseModel):
+    source: Literal["local", "url"]
+    path: str | None = None
+    url: str | None = None
+    title: str | None = Field(default=None, max_length=300)
+
+
+class ProjectBatch(BaseModel):
+    """Several videos at once (11.7): each becomes its own project, with the same options and rights record."""
+
+    items: list[BatchItem] = Field(min_length=1, max_length=20)
+    creator: str | None = Field(default=None, max_length=200)
+    rights_status: RightsStatus = "unverified"
+    rights_note: str | None = Field(default=None, max_length=2000)
+    rights_expires: date | None = None
+    rights_restrictions: str | None = Field(default=None, max_length=2000)
+    options: ProjectOptions = Field(default_factory=ProjectOptions)
+    allow_duplicate: bool = False
 
 
 class RightsUpdate(BaseModel):
@@ -197,6 +221,7 @@ def project_to_dict(p: Project, *, clip_count: int = 0) -> dict[str, Any]:
         "analysis": {
             "audio": analysis.get("audio"),
             "video": analysis.get("video"),
+            "scene": analysis.get("scene"),
             "transcript": transcript or None,
             "moments": analysis.get("moments"),
             "clips": analysis.get("clips"),

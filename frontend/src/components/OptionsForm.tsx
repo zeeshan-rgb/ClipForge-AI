@@ -1,4 +1,5 @@
 import type { CaptionPreset, ContextLevel, DurationMode, Layout, MusicMode, ProjectOptions } from '../api'
+import { BrandPicker } from './BrandKit'
 import { CATEGORY_LABEL } from '../format'
 import { EMPTY_OVERRIDES } from './CaptionStyleForm'
 
@@ -294,6 +295,15 @@ export function OptionsForm({
 
   return (
     <div className="space-y-6">
+      <BrandPicker
+        value={value.brand_profile_id}
+        onChange={(id, b) => onChange({
+          ...value,
+          brand_profile_id: id,
+          ...(b?.fills.layout ? { layout: b.fills.layout } : {}),
+          ...(b?.fills.caption_style ? { caption_style: { ...value.caption_style, ...b.fills.caption_style } } : {}),
+        })}
+      />
       <fieldset>
         <div className="mb-2 flex items-center justify-between">
           <legend className="text-sm font-medium">Moments to look for</legend>
@@ -468,6 +478,24 @@ export function OptionsForm({
                 <span className="hint block">
                   A small “@name” in a corner for clips from someone else’s video. The description always credits them.
                 </span>
+              </span>
+            </label>
+            <label className="block text-sm">
+              Hashtags every Short must carry
+              <input
+                className="input mt-1"
+                placeholder="e.g. #StreamerName #Sponsor (up to 5)"
+                defaultValue={(value.required_hashtags ?? []).join(' ')}
+                key={(value.required_hashtags ?? []).join(' ')}
+                onBlur={(e) => {
+                  const tags = [...new Set(e.target.value.split(/[\s,]+/).map((t) => t.replace(/^#+/, '')).filter(Boolean))]
+                    .slice(0, 5).map((t) => `#${t}`)
+                  set('required_hashtags', tags)
+                }}
+              />
+              <span className="hint block">
+                For a streamer's or campaign's conditions. They come first and are never dropped; #Shorts is always added.
+                Text already written keeps its tags until you use “Write again”.
               </span>
             </label>
           </div>

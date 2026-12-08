@@ -49,8 +49,9 @@ def publish_status(project: Project, today: date | None = None) -> str:
     if status != "own" and status in PUBLISHABLE:
         if not (project.creator or "").strip() or not (project.rights_note or "").strip():
             return "invalid"
+        # the end date is a day on the owner's own calendar, so it is compared with the local date
         end = _expiry(project.rights_expires)
-        if end is not None and (today or utcnow().date()) > end:
+        if end is not None and (today or date.today()) > end:
             return "expired"
     return status
 

@@ -52,7 +52,7 @@ FONTS = {
 _WIDTH = {"Montserrat ExtraBold": (0.50, 0.41), "Montserrat Black": (0.52, 0.43),
           "Anton": (0.29, 0.26), "Poppins SemiBold": (0.40, 0.33)}
 
-PresetName = Literal["viral", "bold", "minimal", "gaming", "reel"]
+PresetName = Literal["viral", "bold", "minimal", "gaming", "reel", "podcast", "storytelling"]
 
 
 @dataclass(frozen=True)
@@ -69,6 +69,8 @@ class Style:
     words_per_line: int
     animation: Literal["pop", "none"]
     speed: float  # animation speed: 1 = normal, 2 = twice as fast
+    profanity_filter: bool = False  # 11.3: swear words shown masked ("f***"), never dropped
+    dim_unsure: bool = False  # 11.3: words the speech model was unsure of drawn fainter
 
 
 PRESETS: dict[str, dict[str, Any]] = {
@@ -92,9 +94,18 @@ PRESETS: dict[str, dict[str, Any]] = {
     "reel": dict(font="Montserrat ExtraBold", size=66, text_color="#FFFFFF", highlight_color="#FFFFFF",
                  emphasis_color="#FFE11A", outline=0, shadow=3, position=DEFAULT_POSITION, uppercase=False,
                  words_per_line=5, animation="none", speed=1.0),
+    # 11.3: calm sentence-case lines for talk; the spoken word in soft blue, no pop
+    "podcast": dict(font="Poppins SemiBold", size=70, text_color="#FFFFFF", highlight_color="#7FDBFF",
+                    emphasis_color=None, outline=0, shadow=4, position=DEFAULT_POSITION, uppercase=False,
+                    words_per_line=5, animation="none", speed=1.0),
+    # 11.3: for narrative clips: short warm lines, a thin outline, key words in amber
+    "storytelling": dict(font="Montserrat ExtraBold", size=78, text_color="#FFFFFF", highlight_color="#FFD166",
+                         emphasis_color="#FF9F1C", outline=4, shadow=3, position=DEFAULT_POSITION,
+                         uppercase=False, words_per_line=4, animation="none", speed=1.0),
 }
 PRESET_LABELS = {
     "viral": "Viral Highlight", "bold": "Bold Emphasis", "minimal": "Minimal Professional", "gaming": "Gaming", "reel": "Reel (plain, under the picture)",
+    "podcast": "Podcast", "storytelling": "Storytelling",
 }
 
 
@@ -114,6 +125,9 @@ class CaptionStyle(BaseModel):
     words_per_line: int | None = Field(default=None, ge=1, le=8)
     speed: float | None = Field(default=None, ge=0.5, le=2.5)
     enabled: bool = True
+    profanity_filter: bool = False  # show swear words masked; the word count stays the same
+    dim_unsure: bool = False  # draw words the speech model was unsure of fainter
+    translated: bool = False  # burn in the clip's stored translation instead of the original words
 
     @field_validator("font")
     @classmethod
@@ -129,7 +143,43 @@ class CaptionStyle(BaseModel):
             value = getattr(self, key)
             if value is not None:
                 base[key] = value
-        return Style(**base)
+        return Style(**base, profanity_filter=self.profanity_filter, dim_unsure=self.dim_unsure)
+
+
+# ---- 11.3: masking and key words (display only: the words themselves never change) -------------
+
+PROFANITY = {
+    "fuck", "fucks", "fucked", "fucker", "fuckers", "fucking", "fuckin", "motherfucker", "motherfuckers",
+    "motherfucking", "shit", "shits", "shitty", "shitting", "bullshit", "bitch", "bitches", "bitching", "cunt",
+    "cunts", "asshole", "assholes", "dick", "dicks", "dickhead", "pussy", "bastard", "bastards", "wanker",
+    "wankers", "twat", "cock", "cocks", "slut", "whore", "fag", "faggot", "nigga", "nigger", "retard", "retarded",
+}
+KEY_COLOR = "#FF9F1C"  # key words, when the style has no emphasis colour of its own
+KEY_WORDS_MAX = 6
+_EDGE = re.compile(r"^(\W*)(.*?)(\W*)$", re.S)
+
+
+def _core(word: str) -> str:
+    return _EDGE.match(word).group(2).lower().replace("’", "'")
+
+
+def mask(word: str) -> str:
+    """A swear word with all but its first letter starred, punctuation kept: "fucking!" -> "f******!"."""
+    lead, core, tail = _EDGE.match(word).groups()
+    if core.lower().replace("’", "'") not in PROFANITY:
+        return word
+    return lead + core[0] + "*" * (len(core) - 1) + tail
+
+
+def clean_key_words(words: list[str], said: str) -> list[str]:
+    """Key words to emphasise: only words actually said in the clip, each once, at most KEY_WORDS_MAX."""
+    heard = {_core(w) for w in said.split()}
+    out: list[str] = []
+    for w in words:
+        core = _core(str(w))
+        if core and core in heard and core not in out:
+            out.append(core)
+    return out[:KEY_WORDS_MAX]
 
 
 # ---- words onto the clip's clock ----------------------------------------------------
@@ -379,8 +429,27 @@ def line_fit(line: Line, style: Style) -> float:
     return min(1.0, SAFE_WIDTH / width) if width > 0 else 1.0
 
 
+def _display(text: str, style: Style) -> str:
+    """A caption's words as drawn: masked if the owner asked, then in capitals if the style says so."""
+    if style.profanity_filter:
+        text = " ".join(mask(w) for w in text.split(" "))
+    return _shown(text, style)
+
+
+def _two_rows(text: str, style: Style) -> list[str]:
+    """A translated line, split at the space nearest its middle when it is wider than the safe width."""
+    if text_width(text, style) <= SAFE_WIDTH or " " not in text:
+        return [text]
+    mid = len(text) / 2
+    cut = min((i for i, ch in enumerate(text) if ch == " "), key=lambda i: abs(i - mid))
+    return [text[:cut], text[cut + 1:]]
+
+
 def to_ass(lines: list[Line], style: Style, label: dict[str, Any] | None = None,
-           tag: dict[str, Any] | None = None, length: float | None = None) -> str:
+           tag: dict[str, Any] | None = None, length: float | None = None,
+           key_words: list[str] | None = None, phrases: list[dict[str, Any]] | None = None) -> str:
+    """`key_words` are drawn in the emphasis colour. `phrases` ({start, end, text}) replace the word-by-word
+    lines with whole translated lines, each shown for its original line's time."""
     y = round(FRAME_H * style.position / 100)
     pop = style.animation == "pop"
     grow_ms = max(20, round(70 / style.speed))
@@ -412,7 +481,15 @@ def to_ass(lines: list[Line], style: Style, label: dict[str, Any] | None = None,
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ])
     events: list[str] = []
-    for line in lines:
+    keys = set(key_words or [])
+    key_colour = style.emphasis_color or KEY_COLOR
+    for ph in phrases or []:  # a translation: whole lines, no word highlight
+        rows = _two_rows(_shown(ph["text"], style), style)
+        fit = min(1.0, SAFE_WIDTH / max(1.0, max(text_width(r, style) for r in rows)))
+        tags = f"\\pos({FRAME_W // 2},{y})\\q2" + (f"\\fscx{round(100 * fit)}\\fscy{round(100 * fit)}" if fit < 1 else "")
+        events.append(f"Dialogue: 0,{_ass_time(ph['start'])},{_ass_time(ph['end'])},Caption,,0,0,0,,{{{tags}}}"
+                      + "\\N".join(_escape(r) for r in rows))
+    for line in ([] if phrases else lines):
         hot = (style.emphasis_color if style.emphasis_color and _shouted(line) else style.highlight_color)
         fit = line_fit(line, style)  # a line wider than the safe centre (one long word) is drawn smaller
         for k, w in enumerate(line.words):
@@ -422,9 +499,15 @@ def to_ass(lines: list[Line], style: Style, label: dict[str, Any] | None = None,
                 continue
             parts = []
             for m, other in enumerate(line.words):
-                word = _escape(_shown(other.text, style))
+                word = _escape(_display(other.text, style))
+                key = _core(other.text) in keys
                 if m == k:
-                    parts.append(f"{{\\c{_ass_colour(hot)}}}{word}{{\\c{_ass_colour(style.text_color)}}}")
+                    colour = key_colour if key else hot
+                    parts.append(f"{{\\c{_ass_colour(colour)}}}{word}{{\\c{_ass_colour(style.text_color)}}}")
+                elif key:
+                    parts.append(f"{{\\c{_ass_colour(key_colour)}}}{word}{{\\c{_ass_colour(style.text_color)}}}")
+                elif style.dim_unsure and other.p < LOW_CONFIDENCE:
+                    parts.append(f"{{\\alpha&H70&}}{word}{{\\alpha&H00&}}")
                 else:
                     parts.append(word)
             tags = f"\\pos({FRAME_W // 2},{y})\\q2"
@@ -470,6 +553,8 @@ class CaptionResult:
     checks: list[CaptionCheck]
     flagged: list[dict[str, Any]] = field(default_factory=list)
     word_count: int = 0
+    key_words: list[str] = field(default_factory=list)
+    translated: dict[str, Any] | None = None  # which translation is burned in, if one is
 
     @property
     def passed(self) -> bool:
@@ -482,6 +567,8 @@ class CaptionResult:
             "line_count": len(self.lines),
             "checks": [asdict(c) for c in self.checks],
             "flagged_words": self.flagged,
+            "key_words": self.key_words,
+            "translated": self.translated,
         }
 
 
@@ -570,10 +657,13 @@ def unworded_check(spans: list[list[float]], segments: list[list[float]]) -> Cap
 def build_captions(
     words: list[dict[str, Any]], segments: list[list[float]], clip_length: float, style_in: CaptionStyle,
     position: int | None = None, label: dict[str, Any] | None = None, tag: dict[str, Any] | None = None,
+    key_words: list[str] | None = None, translation: dict[str, Any] | None = None,
 ) -> CaptionResult:
     """Captions for one clip. `position` overrides the style's height (framing moves it off faces);
     `label` is the PART label to show over the opening seconds ({text, x, y, until}); `tag` is the
-    creator credit shown for the whole clip ({text, x, y})."""
+    creator credit shown for the whole clip ({text, x, y}). `key_words` (owner-chosen, said in the clip)
+    are drawn in the emphasis colour. `translation` ({language, lines: [{start, end, text}]}) is burned in
+    instead of the original words when the style asks for it and it still matches these lines."""
     style = style_in.resolve()
     if position is not None:
         style = replace(style, position=int(position))
@@ -588,16 +678,39 @@ def build_captions(
         {"t": round(w.s, 2), "word": w.text, "confidence": round(w.p, 2)}
         for w in cwords if w.p < LOW_CONFIDENCE
     ]
+    keys = clean_key_words(key_words or [], " ".join(w.text for w in cwords))
+    checks = check_lines(lines, cwords, style, clip_length)
+    masked = [w.text for w in cwords if style.profanity_filter and mask(w.text) != w.text]
+    if masked:
+        checks.append(CaptionCheck("masked", True, f"{len(masked)} word(s) shown masked by the profanity filter "
+                                   f"({', '.join(sorted({mask(w) for w in masked}))}); every word is still shown."))
+    phrases, translated = None, None
+    if style_in.translated:
+        tr = translation or {}
+        tl = tr.get("lines") or []
+        same = len(tl) == len(lines) and all(abs(float(x["start"]) - ln.start) < 0.02 and
+                                             abs(float(x["end"]) - ln.end) < 0.02 for x, ln in zip(tl, lines))
+        if tl and same:
+            phrases = [{"start": ln.start, "end": ln.end, "text": str(x["text"])} for x, ln in zip(tl, lines)]
+            translated = {"language": tr.get("language"), "by": tr.get("by")}
+            checks.append(CaptionCheck("translated", True, f"Captions translated into {tr.get('language')} by "
+                                       f"{tr.get('by') or 'the AI'}; each line shows for its original line's time."))
+        else:
+            checks.append(CaptionCheck("translated", True, "The original captions are shown: "
+                                       + ("there is no translation yet." if not tl else
+                                          "the translation no longer matches these lines; translate again.")))
     return CaptionResult(
-        ass=to_ass(lines, style, label, tag, clip_length) if lines or label or tag else "",
+        ass=to_ass(lines, style, label, tag, clip_length, keys, phrases) if lines or label or tag else "",
         lines=[
-            {"start": ln.start, "end": ln.end, "text": _shown(ln.text, style),
+            {"start": ln.start, "end": ln.end, "text": _display(ln.text, style),
              "words": [{"s": w.s, "e": w.e, "w": w.text, "p": round(w.p, 2)} for w in ln.words]}
             for ln in lines
         ],
-        checks=check_lines(lines, cwords, style, clip_length),
+        checks=checks,
         flagged=flagged,
         word_count=len(cwords),
+        key_words=keys,
+        translated=translated,
     )
 
 

@@ -358,7 +358,7 @@ def test_bad_caption_styles_are_refused_by_the_api(client):
 
 def test_presets_and_fonts_are_served(client):
     data = client.get("/api/captions/presets").json()
-    assert [p["name"] for p in data["presets"]] == ["viral", "bold", "minimal", "gaming", "reel"]
+    assert [p["name"] for p in data["presets"]] == ["viral", "bold", "minimal", "gaming", "reel", "podcast", "storytelling"]
     assert data["presets"][0]["label"] == "Viral Highlight"
     font = client.get("/api/fonts/Montserrat-ExtraBold.ttf")
     assert font.status_code == 200 and len(font.content) > 100_000

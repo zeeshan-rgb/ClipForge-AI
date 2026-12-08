@@ -45,7 +45,8 @@ OPTIONAL = {"engagedViews", "shares"}
 NOT_IN_API = {"swipedAway": "Viewed vs swiped away is shown only in YouTube Studio; the API does not give it."}
 BATCH = 200  # videos per query (the API's limit for the video dimension)
 SERIES_DAYS = 90
-TOO_NEW_DAYS = 7  # Analytics arrives a day or two late; a younger Short is too new to judge
+TOO_NEW_DAYS = 7
+RETENTION_SECONDS = 3.0  # "still watching at 3 s": how well the opening holds viewers  # Analytics arrives a day or two late; a younger Short is too new to judge
 
 
 class AnalyticsError(RuntimeError):
@@ -249,9 +250,39 @@ def uploaded_videos(s: Session) -> list[tuple[int, str, str | None]]:
     return out
 
 
-def fetch_videos(settings, http: httpx.Client, videos: list[tuple[int, str, str | None]], today: date
-                 ) -> list[dict[str, Any]]:
-    """Lifetime figures for each video, a batch at a time. Videos with no data yet are kept, all unavailable."""
+def retention_point(duration: float | None) -> float | None:
+    """The elapsedVideoTimeRatio (0.01 to 1.00, in hundredths) at RETENTION_SECONDS into a Short."""
+    if not duration or duration <= RETENTION_SECONDS:
+        return None
+    return round(min(1.0, max(0.01, round(RETENTION_SECONDS / duration, 2))), 2)
+
+
+def fetch_retention(http, token: str, video_id: str, start: str, today: date, duration: float | None
+                    ) -> float | None:
+    """The audienceWatchRatio at 3 seconds: the share of the video's views still watching then. It can be
+    above 1 for a Short that people replay. One query per video (YouTube allows one video per retention
+    query). None when YouTube has no curve for it; quota and sign-in errors are raised as usual."""
+    point = retention_point(duration)
+    if point is None:
+        return None
+    try:
+        rows = _rows(_report(http, token, {
+            "startDate": start, "endDate": today.isoformat(), "dimensions": "elapsedVideoTimeRatio",
+            "metrics": "audienceWatchRatio", "filters": f"video=={video_id}"}))
+    except (ValueError, Refused, AnalyticsError) as exc:
+        if isinstance(exc, (NotConnected, QuotaReached)):
+            raise
+        return None  # no curve for this video (or the query was refused): the figure stays unavailable
+    curve = sorted((float(r["elapsedVideoTimeRatio"]), r.get("audienceWatchRatio")) for r in rows
+                   if r.get("elapsedVideoTimeRatio") is not None and isinstance(r.get("audienceWatchRatio"), (int, float)))
+    at = [v for x, v in curve if x >= point - 1e-9]
+    return round(float(at[0]), 4) if at else None
+
+
+def fetch_videos(settings, http: httpx.Client, videos: list[tuple[int, str, str | None]], today: date,
+                 durations: dict[int, float] | None = None) -> list[dict[str, Any]]:
+    """Lifetime figures for each video, a batch at a time. Videos with no data yet are kept, all unavailable.
+    With durations, each video that has views also gets its 3-second retention (`retention3s`)."""
     token = access_token(settings, http)
     out = []
     for i in range(0, len(videos), BATCH):
@@ -265,6 +296,12 @@ def fetch_videos(settings, http: httpx.Client, videos: list[tuple[int, str, str 
         by_id = {r.get("video"): r for r in rows}
         for clip_id, video_id, uploaded_at in batch:
             metrics, sources = tag(by_id.get(video_id), VIDEO_METRICS, asked)
+            metrics["retention3s"], sources["retention3s"] = None, "unavailable"
+            if durations is not None and metrics.get("views"):
+                r = fetch_retention(http, token, video_id, (uploaded_at or start)[:10], today,
+                                    durations.get(clip_id))
+                if r is not None:
+                    metrics["retention3s"], sources["retention3s"] = r, "actual"
             out.append({"clip_id": clip_id, "video_id": video_id, "uploaded_at": uploaded_at,
                         "metrics": metrics, "sources": sources})
     return out
@@ -303,18 +340,35 @@ def _channel_totals(settings, http, today: date) -> tuple[dict, dict]:
     by_type = _by_content_type(http, token, today)
     metrics.update(by_type[0])
     sources.update(by_type[1])
+    metrics["subscriberCount_why"] = subscriber_total(settings, http, metrics, sources)
+    return metrics, sources
+
+
+def subscriber_total(settings, http, metrics: dict, sources: dict) -> str | None:
+    """Fill in the subscriber total from the YouTube (upload) connection, or say why it is missing."""
     try:
         yt_token = yt.access_token(settings, http)
+    except yt.YouTubeError:
+        return ("The subscriber total comes through your YouTube channel connection, which is not connected or "
+                "has expired. Connect it again in Settings → YouTube channel.")
+    except httpx.HTTPError:
+        return "Google did not answer when asked for the subscriber total. Try Refresh later."
+    try:
         resp = http.get(f"{yt.API}/channels", params={"part": "statistics", "mine": "true"},
                         headers={"Authorization": f"Bearer {yt_token}"})
         items = resp.json().get("items") if resp.status_code == 200 else None
-        stats = (items or [{}])[0].get("statistics") or {}
-        if stats.get("subscriberCount") is not None and not stats.get("hiddenSubscriberCount"):
-            metrics["subscriberCount"] = int(stats["subscriberCount"])
-            sources["subscriberCount"] = "estimated"  # YouTube rounds it to three significant figures
-    except (yt.YouTubeError, httpx.HTTPError, ValueError):
-        pass  # the YouTube channel is not connected (or did not answer): the total stays unavailable
-    return metrics, sources
+    except (httpx.HTTPError, ValueError):
+        return "Google did not answer when asked for the subscriber total. Try Refresh later."
+    if resp.status_code != 200:
+        return f"YouTube refused the subscriber total: {yt._google_error(resp)}"
+    if not items:
+        return "The signed-in Google account has no YouTube channel."
+    stats = items[0].get("statistics") or {}
+    if stats.get("hiddenSubscriberCount") or stats.get("subscriberCount") is None:
+        return "Your channel hides its subscriber count, so YouTube does not give it out."
+    metrics["subscriberCount"] = int(stats["subscriberCount"])
+    sources["subscriberCount"] = "estimated"  # YouTube rounds it to three significant figures
+    return None
 
 
 def _by_content_type(http, token: str, today: date) -> tuple[dict, dict]:
@@ -463,12 +517,17 @@ def stage_videos(ctx) -> dict:
     today = utcnow().date()
     with ctx.session() as s:
         videos = uploaded_videos(s)
+        durations = {}
+        for clip in s.scalars(select(Clip).where(Clip.id.in_([c for c, _v, _d in videos]))):
+            d = (clip.final or {}).get("duration") or clip.duration
+            if d:
+                durations[clip.id] = float(d)
     if not videos:
         ctx.report(1.0, "No Shorts uploaded by ClipForge yet")
         return {"videos": 0}
     http = make_http()
     try:
-        items = fetch_videos(ctx.settings, http, videos, today)
+        items = fetch_videos(ctx.settings, http, videos, today, durations)
     finally:
         http.close()
     with ctx.session() as s:

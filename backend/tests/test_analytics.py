@@ -70,6 +70,12 @@ class FakeAnalytics:
                           "views": {"SHORTS": 2_500_000, "VIDEO_ON_DEMAND": 9000},
                           "engagedViews": {"SHORTS": 1_800_000, "VIDEO_ON_DEMAND": 8000}}
                 rows = [[ct, *[values[m][ct] for m in metrics]] for ct in ("SHORTS", "VIDEO_ON_DEMAND")]
+            elif dims == ["elapsedVideoTimeRatio"]:
+                self.retention_asked = getattr(self, "retention_asked", []) + [query["filters"]]
+                if query["filters"].removeprefix("video==") not in self.known:
+                    rows = []
+                else:  # a Short that loses viewers steadily: 1.2 at the start (replays), 0.2 at the end
+                    rows = [[round(x / 100, 2), round(1.2 - x / 100, 3)] for x in range(1, 101)]
             elif dims == ["day"]:
                 rows = [["2026-12-06", *[10 for _ in metrics]], ["2026-12-07", *[12 for _ in metrics]]]
             else:
@@ -260,6 +266,7 @@ def test_hidden_or_missing_subscriber_total_is_unavailable(client, settings, tmp
     assert run_fetch(client)["job"]["status"] == "done"
     t = client.get("/api/analytics/summary").json()["totals"]
     assert t["metrics"]["subscriberCount"] is None and t["sources"]["subscriberCount"] == "unavailable"
+    assert "Settings → YouTube channel" in t["metrics"]["subscriberCount_why"]  # it says why
     assert not [u for _m, u, _q in fake.requests if u == f"{yt.API}/channels"]
     youtube_connected(settings)
     fake.subscribers = None  # the channel hides its count
@@ -267,6 +274,27 @@ def test_hidden_or_missing_subscriber_total_is_unavailable(client, settings, tmp
     assert [u for _m, u, _q in fake.requests if u == f"{yt.API}/channels"]
     t = client.get("/api/analytics/summary").json()["totals"]
     assert t["metrics"]["subscriberCount"] is None and t["sources"]["subscriberCount"] == "unavailable"
+    assert "hides its subscriber count" in t["metrics"]["subscriberCount_why"]
+
+
+def test_retention_at_three_seconds(client, settings, tmp_path, fake):
+    connect(client, settings, tmp_path)
+    client.put("/api/analytics/collection", json={"enabled": True})
+    ids = uploads(client, "vidA", "vidB", "vidNew", "vidShort")
+    with client.app.state.ctx.session() as s:
+        for cid, d in zip(ids, (30.0, 60.0, 30.0, 2.0)):
+            s.get(Clip, cid).final = {"duration": d}
+        s.commit()
+    assert run_fetch(client)["job"]["status"] == "done"
+    by = {v["video_id"]: v for v in client.get("/api/analytics/summary").json()["videos"]}
+    # 3 s of a 30 s Short is 10% in: the curve reads 1.2 - 0.10
+    assert by["vidA"]["metrics"]["retention3s"] == 1.1 and by["vidA"]["sources"]["retention3s"] == "actual"
+    assert by["vidB"]["metrics"]["retention3s"] == 1.15  # 3 s of 60 s is 5% in
+    # no views yet, or under 3 s long: not asked, and unavailable rather than zero
+    assert by["vidNew"]["metrics"]["retention3s"] is None and by["vidNew"]["sources"]["retention3s"] == "unavailable"
+    assert by["vidShort"]["metrics"]["retention3s"] is None
+    assert sorted(fake.retention_asked) == ["video==vidA", "video==vidB"]  # one query per Short with views
+    assert an.retention_point(30) == 0.1 and an.retention_point(2.5) is None and an.retention_point(None) is None
 
 
 def test_delete_all_removes_every_figure_and_disconnect_forgets_the_token(client, settings, tmp_path, fake):

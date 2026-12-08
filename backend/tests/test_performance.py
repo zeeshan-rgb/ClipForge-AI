@@ -71,6 +71,7 @@ def test_cards_best_worst_and_too_new(client):
     # a figure no Short has is unavailable, not zero
     assert body["cards"]["engagedViews"] == {"value": None, "source": "unavailable", "n": 0, "of": 7}
     assert body["cards"]["swipedAway"]["source"] == "unavailable"
+    assert body["cards"]["retention3s"]["value"] is None  # no Short has it yet: unavailable, not 0%
     assert [b["video_id"] for b in body["best"]] == ["v4", "v1", "v2", "v0", "v3"]
     assert [w["video_id"] for w in body["worst"]] == ["v5", "v3", "v0", "v2", "v1"]
     by = {s["video_id"]: s for s in body["shorts"]}
@@ -130,3 +131,11 @@ def test_the_daily_view_lists_without_starting_anything(client, tmp_path):
     assert len(client.get("/api/jobs").json()) == jobs_before  # looking starts nothing
     assert client.put("/api/analytics/daily/target", json={"per_day": 2}).json()["target"]["per_day"] == 2
     assert client.put("/api/analytics/daily/target", json={"per_day": 50}).status_code == 422
+
+
+def test_the_three_second_card_is_a_percentage(client):
+    add_short(client, "a", public_days=10, views=100, extra={"retention3s": 1.1})
+    add_short(client, "b", public_days=10, views=100, extra={"retention3s": 0.7})
+    add_short(client, "c", public_days=10, views=100)  # no curve from YouTube: left out of the average
+    card = client.get("/api/analytics/performance").json()["cards"]["retention3s"]
+    assert card["value"] == 90.0 and card["n"] == 2 and card["of"] == 3 and card["source"] == "actual"

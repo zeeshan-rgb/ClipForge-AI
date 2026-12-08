@@ -1,0 +1,139 @@
+"""Manual clip editor (11.5): the owner's edit layer over the AI's cut. No AI.
+
+The layer holds new start and end times (source seconds) and caption word fixes keyed by the word's start time.
+It is applied by setting the clip's segments and passing the word fixes to the caption builder, so the edited
+clip goes through the same cut, music, framing, caption, render and quality-check code as any other. The source
+video is never touched. Every save is a revision, and the AI's own version is kept so it can be restored exactly.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+MIN_SECONDS = 3.0
+MAX_SECONDS = 180.0  # YouTube's Shorts limit
+EDGE = 0.02  # a boundary this close to a word's edge is on the edge, not inside the word
+SENTENCE_END = (".", "!", "?", "…")
+FOLLOW_ON = 0.7  # a next word starting within this many seconds carries the sentence on
+
+
+class EditLayer(BaseModel):
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+    words: dict[str, str] = Field(default_factory=dict)  # "12.340" (the word's start) -> the owner's text
+    cut_anyway: list[str] = Field(default_factory=list)  # the problems the owner chose to cut through
+    ai: dict[str, Any] | None = None  # the AI's version: start, end, segments, duration
+    caption_style: dict[str, Any] | None = None  # this clip's own caption style, instead of the project's
+    music_gap_db: int | None = Field(default=None, ge=6, le=30)  # how far the music sits under speech, this clip only
+
+    @field_validator("caption_style")
+    @classmethod
+    def _a_real_style(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        from .captions import CaptionStyle
+
+        return None if v is None else CaptionStyle(**v).model_dump()
+
+    @field_validator("words")
+    @classmethod
+    def _one_word_each(cls, v: dict[str, str]) -> dict[str, str]:
+        out = {}
+        for k, text in v.items():
+            float(k)
+            text = str(text).strip()
+            if not text or any(ch.isspace() for ch in text) or len(text) > 40:
+                raise ValueError("Each caption word stays one word (no spaces, at most 40 letters), so it keeps its timing")
+            out[f"{float(k):.3f}"] = text
+        return out
+
+
+def style_for(edits: dict | None, project_style):
+    """The caption style a clip is rendered with: its own if the owner set one, else the project's."""
+    from .captions import CaptionStyle
+
+    layer, _bad = parse(edits)
+    return CaptionStyle(**layer.caption_style) if layer and layer.caption_style else project_style
+
+
+def gap_for(edits: dict | None, project_gap: int) -> int:
+    layer, _bad = parse(edits)
+    return layer.music_gap_db if layer and layer.music_gap_db is not None else project_gap
+
+
+def parse(data: dict | None) -> tuple[EditLayer | None, str | None]:
+    """The stored layer, or None with the reason when it cannot be read (the AI version is used then)."""
+    if not data:
+        return None, None
+    try:
+        layer = EditLayer(**data)
+    except (ValidationError, TypeError, ValueError) as e:
+        return None, f"The saved edits could not be read ({str(e).splitlines()[0]}); the AI version is used."
+    if layer.end <= layer.start:
+        return None, "The saved edits end before they start; the AI version is used."
+    return layer, None
+
+
+def segments_for(ai_segments: list, start: float, end: float) -> list[list[float]]:
+    """The AI's kept ranges trimmed to the new bounds, the first and last stretched out to them.
+
+    Dead air the AI removed inside the clip stays removed; moving a boundary outward adds what is there."""
+    segs = [[float(a), float(b)] for a, b in ai_segments if b > start and a < end]
+    segs = [[max(a, start), min(b, end)] for a, b in segs]
+    if not segs:
+        return [[round(start, 3), round(end, 3)]]
+    segs[0][0] = min(segs[0][0], start)
+    segs[-1][1] = max(segs[-1][1], end)
+    return [[round(a, 3), round(b, 3)] for a, b in segs if b - a > 0.01]
+
+
+def length(segments: list) -> float:
+    return round(sum(b - a for a, b in segments), 3)
+
+
+def check_bounds(words: list[dict], start: float, end: float, total: float | None) -> tuple[list[str], list[str]]:
+    """(problems the owner may cut through, problems that always stop the save), by the Smart Duration rules:
+    no cut inside a word, no end in the middle of a sentence, and a length YouTube accepts."""
+    hard: list[str] = []
+    soft: list[str] = []
+    if end <= start:
+        hard.append("The end must come after the start.")
+        return soft, hard
+    if total and end > total + 0.05:
+        hard.append(f"The video is only {total:.1f} s long.")
+    if end - start < MIN_SECONDS:
+        hard.append(f"A Short must be at least {MIN_SECONDS:.0f} s.")
+    if end - start > MAX_SECONDS:
+        hard.append(f"A Short can be at most {MAX_SECONDS:.0f} s.")
+    for w in words:
+        s, e = float(w["s"]), float(w["e"])
+        if s + EDGE < start < e - EDGE:
+            soft.append(f"The start cuts into the word “{w['w']}” ({s:.2f}–{e:.2f} s).")
+        if s + EDGE < end < e - EDGE:
+            soft.append(f"The end cuts into the word “{w['w']}” ({s:.2f}–{e:.2f} s).")
+    inside = [w for w in words if float(w["e"]) <= end + EDGE and float(w["s"]) >= start - EDGE]
+    after = [w for w in words if float(w["s"]) >= end - EDGE]
+    if inside and after:
+        last, nxt = inside[-1], after[0]
+        if not str(last["w"]).rstrip("\"'”’)").endswith(SENTENCE_END) and float(nxt["s"]) - float(last["e"]) < FOLLOW_ON:
+            soft.append(f"The end stops mid-sentence: “{last['w']}” is followed straight away by “{nxt['w']}”.")
+    before = [w for w in words if float(w["e"]) <= start + EDGE]
+    if inside and before:
+        prev = before[-1]
+        if not str(prev["w"]).rstrip("\"'”’)").endswith(SENTENCE_END) and float(inside[0]["s"]) - float(prev["e"]) < FOLLOW_ON:
+            soft.append(f"The start comes in mid-sentence, just after “{prev['w']}”.")
+    return soft, hard
+
+
+def apply_words(words: list[dict], fixes: dict[str, str] | None) -> tuple[list[dict], list[dict]]:
+    """The transcript words with the owner's fixes, each keeping its own timing; and what was changed."""
+    if not fixes:
+        return words, []
+    out, changed = [], []
+    for w in words:
+        key = f"{float(w['s']):.3f}"
+        if key in fixes and fixes[key] != w["w"]:
+            changed.append({"t": float(w["s"]), "heard": w["w"], "shown": fixes[key]})
+            w = {**w, "w": fixes[key], "edited": True, "p": 1.0}  # the owner has checked it
+        out.append(w)
+    return out, changed

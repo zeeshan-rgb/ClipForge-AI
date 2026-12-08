@@ -7,6 +7,9 @@ import { QualityList, ScoreBadge } from '../components/Quality'
 import { HooksPanel } from '../components/HooksPanel'
 import { StoryPanel } from '../components/StoryPanel'
 import { TitlePanel } from '../components/TitlePanel'
+import { ThumbnailPanel } from '../components/ThumbnailPanel'
+import { CaptionWords } from '../components/CaptionWords'
+import { ClipEditPanel } from '../components/ClipEditPanel'
 import { CATEGORY_LABEL, duration as clock } from '../format'
 import { Badge, Empty, ErrorNote, JobPanel, PageHeader, Section, Spinner } from '../ui'
 
@@ -143,6 +146,10 @@ function FramingPanel({ project, clip, busy }: { project: Project; clip: Clip; b
     onSuccess: started,
   })
   const caps = clip.captions
+  const scene = useQuery({ queryKey: ['scene', project.id, f?.layout ?? null], queryFn: () => api.scene(project.id), enabled: !!f })
+  const mine = scene.data?.clips.find((c) => c.id === clip.id)
+  const tr = mine?.transitions
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
   return (
     <Section title="Framing" aside={f ? <Badge tone="info">{f.layout_label}</Badge> : <Badge>Not framed yet</Badge>}>
       <label className="label" htmlFor="clip-layout">
@@ -174,6 +181,21 @@ function FramingPanel({ project, clip, busy }: { project: Project; clip: Clip; b
           <li>{f.subject.note}</li>
           {f.follow && <li>The camera follows the face smoothly and cuts with the scene.</li>}
           {f.zoom_at != null && <li>Pushes in on the key moment at {clock(f.zoom_at)}.</li>}
+          {mine?.people && (
+            <li>
+              People (measured, in sampled frames): {mine.people.usual_people === mine.people.most_people
+                ? `${mine.people.usual_people} on screen`
+                : `usually ${mine.people.usual_people}, up to ${mine.people.most_people}`}
+              {mine.people.tracks.length > 0 && `; ${count(mine.people.tracks.length, 'face')} followed through the clip`}.
+            </li>
+          )}
+          {tr && scene.data?.video.measured && (
+            <li>
+              In this clip: {count(tr.cuts.length, 'scene change')}, {count(tr.fades.length, 'fade')},{' '}
+              {count(tr.camera_moves.length, 'sudden camera move')} (measured; the AI is not asked).
+            </li>
+          )}
+          {scene.data?.video.note && <li className="text-faint">{scene.data.video.note}</li>}
           {caps?.moved && <li className="text-accent">{caps.moved}</li>}
           {caps?.label && (
             <li>
@@ -336,7 +358,7 @@ function Editor({ project, clips, clipId }: { project: Project; clips: Clip[]; c
   const [draft, setDraft] = useState<CaptionStyle>(project.options.caption_style)
   const jobs = useQuery({ queryKey: ['jobs', project.id], queryFn: () => api.jobs(project.id) })
   const job = jobs.data?.[0]
-  const busy = job?.status === 'running' || job?.status === 'queued'
+  const busy = job?.status === 'running' || job?.status === 'queued' || job?.status === 'paused'
 
   useEffect(() => setDraft(project.options.caption_style), [project.options.caption_style])
 
@@ -395,6 +417,7 @@ function Editor({ project, clips, clipId }: { project: Project; clips: Clip[]; c
           </p>
         </Section>
 
+        <ClipEditPanel project={project} clip={clip} busy={busy} />
         <FramingPanel project={project} clip={clip} busy={busy} />
         <StoryPanel project={project} clip={clip} busy={busy} />
         <FinalPanel project={project} clip={clip} busy={busy} />
@@ -429,6 +452,8 @@ function Editor({ project, clips, clipId }: { project: Project; clips: Clip[]; c
       <div className="space-y-4">
         <HooksPanel project={project} clip={clip} busy={busy} />
         <TitlePanel project={project} clip={clip} busy={busy} />
+        <CaptionWords project={project} clip={clip} busy={busy} />
+        <ThumbnailPanel project={project} clip={clip} />
         <Section title="Caption style for this project">
           <p className="mb-5 text-sm text-soft">
             One style for every clip and every part in this project, so connected parts match. Saving re-renders the

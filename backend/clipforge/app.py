@@ -22,6 +22,10 @@ from .api import hooks as hooks_api
 from .api import learning as learning_api
 from .api import story as story_api
 from .api import title as title_api
+from .api import thumbnails as thumbnails_api
+from .api import scene as scene_api
+from .api import edits as edits_api
+from .api import brand as brand_api
 from .api import projects as projects_api
 from .api import system as system_api
 from .api import youtube as youtube_api
@@ -115,6 +119,10 @@ def create_app(
     app.include_router(learning_api.router)
     app.include_router(story_api.router)
     app.include_router(title_api.router)
+    app.include_router(thumbnails_api.router)
+    app.include_router(brand_api.router)
+    app.include_router(scene_api.router)
+    app.include_router(edits_api.router)
     app.include_router(jobs_api.router)
 
     @app.websocket("/api/ws")
