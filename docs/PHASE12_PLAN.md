@@ -592,6 +592,7 @@ before the next stage starts. The owner commits and pushes.
   it). The AI buttons were not pressed on the test server, since it would
   reach the real provider.
 - Fixed on the way: a "Minimum viral score" label renamed "Minimum Moment Score".
-- Not done: first-3-second retention; the owner's real analytics sign-in; a
+- Not done: the owner's real analytics sign-in (first-3-second retention was
+  built afterwards, 2026-12-08, see the checklist above); a
   benchmark of payoff and dialogue with the real AI.
 - Full suite after Stages 3–7: 655 passed (17 min).

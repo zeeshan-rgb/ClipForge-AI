@@ -32,6 +32,8 @@ class EditBody(Bounds):
     cut_anyway: bool = False  # the owner chose to cut through the problems shown
     caption_style: dict | None = None  # this clip's own caption style (None: the project's)
     music_gap_db: int | None = Field(default=None, ge=6, le=30)  # music level under speech, this clip only
+    camera: dict | None = None  # x, y (share of the picture), zoom (1-2.5), push_in (true/false/null)
+    transition: str = "cut"  # at the joins: cut, crossfade or dip
 
 
 class RestoreBody(BaseModel):
@@ -132,7 +134,8 @@ def save_edits(project_id: int, clip_id: int, body: EditBody, ctx: AppContext = 
             kept = before.cut_anyway if (before is not None and not moved) else []
             layer = ed.EditLayer(start=body.start, end=body.end, words=body.words,
                                  cut_anyway=check["problems"] if body.cut_anyway else kept, ai=_ai(clip),
-                                 caption_style=body.caption_style, music_gap_db=body.music_gap_db)
+                                 caption_style=body.caption_style, music_gap_db=body.music_gap_db,
+                                 camera=body.camera, transition=body.transition)
         except ValueError as e:
             lines = [ln.strip() for ln in str(e).splitlines() if ln.strip()]
             raise HTTPException(422, next((ln.removeprefix("Value error, ") for ln in lines if ln.startswith(("Value error", "Input"))),

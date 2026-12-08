@@ -67,6 +67,7 @@ from .framing import (
     place_text,
     plan_clip,
     samples_from_json,
+    scan_has_mouth,
     samples_to_json,
     scan_faces,
     snap_to_overlay,
@@ -930,6 +931,7 @@ def _framing(ctx: StageContext) -> dict:
         project = s.get(Project, ctx.project_id)
         options = ProjectOptions(**normalise_options(project.options))
         moments = {m.id: m.peak for m in s.scalars(select(Moment).where(Moment.project_id == ctx.project_id)).all()}
+        words = _words(s, ctx.project_id)
         clips = [
             (c.id, [tuple(seg) for seg in (c.segments or [])], c.moment_id, (c.framing or {}).get("requested"))
             for c in s.scalars(
@@ -947,9 +949,10 @@ def _framing(ctx: StageContext) -> dict:
     for n, (clip_id, segments, _m, _r) in enumerate(clips):
         ctx.report(0.9 * n / max(len(clips), 1), f"Finding faces in clip {n + 1} of {len(clips)}")
         faces_path = _faces_file(ctx.settings, ctx.project_id, video, segments)
-        if faces_path.is_file():
-            samples = samples_from_json(json.loads(faces_path.read_text(encoding="utf-8")))
-        elif detector is not None:
+        stored = json.loads(faces_path.read_text(encoding="utf-8")) if faces_path.is_file() else None
+        if stored is not None and (detector is None or scan_has_mouth(stored)):
+            samples = samples_from_json(stored)
+        elif detector is not None:  # not scanned yet, or scanned before mouth movement was measured: once more
             samples = scan_faces(ctx.settings, detector, video, (W, H), segments, ctx.check)
             faces_path.write_text(json.dumps(samples_to_json(samples)), encoding="utf-8")
         else:
@@ -974,14 +977,15 @@ def _framing(ctx: StageContext) -> dict:
         plan, subject, reason = plan_clip(samples, W, H, requested or options.layout, anchor,
                                           _clip_cuts(cuts, segments), zoom=options.zoom,
                                           facecam=facecam.facecam if facecam else None,
-                                          video_checked=detector is not None)
+                                          video_checked=detector is not None,
+                                          speech=[(w.s, w.e) for w in clip_words(words, [list(x) for x in segments])])
         if detector is None:
             subject.note = "The face model is not installed (tools\\models), so the centre of the picture is kept."
         record = {
             "requested": requested, "layout": plan.layout, "layout_label": LAYOUT_LABELS[plan.layout],
             "reason": reason, "subject": subject.to_dict(), "plan": plan.to_dict(), "faces_file": faces_path.name,
             "samples": len(samples), "detector": detector is not None,
-            "tracks": [{k: v for k, v in t.items() if k != "path"} for t in scene_mod.track_faces(samples)],
+            "tracks": [{k: v for k, v in t.items() if k not in ("path", "mouth")} for t in scene_mod.track_faces(samples)],
         }
         with ctx.session() as s:
             clip = s.get(Clip, clip_id)
@@ -1067,7 +1071,8 @@ def _render_clip(ctx: StageContext, c: dict, words: list, tracks: dict, options:
                                         o["watermark"], o["mark"], width)
         render_framed(ctx.settings, video, dest, segments, draw, size, ass_path,
                       width=width, fps=fps, has_audio=has_audio, music=spec, audio_channels=channels, final=final,
-                      gain_db=gain, peak_limit=limit, check=ctx.check, on_progress=on_progress, voice=voice)
+                      gain_db=gain, peak_limit=limit, check=ctx.check, on_progress=on_progress, voice=voice,
+                      transition=edits_mod.transition_for(c.get("edits")))
         if loudness is not None:
             # AAC can push a dense, loud mix up to 2 dB over the limiter's ceiling. If the encoded file
             # peaks too high, encode its sound again with the ceiling lowered by the overshoot.
@@ -1108,6 +1113,7 @@ def _overlays(settings, project_id: int, c: dict, words: list, options: ProjectO
     layer, _unreadable = edits_mod.parse(c.get("edits"))
     words, edited_words = edits_mod.apply_words(words, layer.words if layer else None)  # the owner's word fixes
     plan, samples = _clip_plan(settings, project_id, c["framing"], W, H)
+    plan = edits_mod.apply_camera(plan, c.get("edits"))  # 11.5: the owner's camera, if any
     style_in = edits_mod.style_for(c.get("edits"), options.caption_style)  # 11.5: a clip's own style
     style = style_in.resolve()
     label_text = part_label_text(c["part"], c["parts"]) if options.part_labels else ""

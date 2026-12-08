@@ -4,7 +4,7 @@ import { NavLink, Route, Routes } from 'react-router-dom'
 import { api } from './api'
 import { useLiveUpdates } from './live'
 import Analysis from './pages/Analysis'
-import ClipEditor from './pages/ClipEditor'
+import ClipEditor, { ClipWorkspace } from './pages/ClipEditor'
 import Dashboard from './pages/Dashboard'
 import NewProject from './pages/NewProject'
 import Performance from './pages/Performance'
@@ -32,6 +32,8 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: '/moments', label: 'Detected moments', icon: icon('M10 3l2 4.5 5 .5-3.8 3.3 1.1 4.9L10 13.7 5.7 16.2l1.1-4.9L3 8l5-.5z') },
     { to: '/queue', label: 'Processing queue', icon: icon('M4 5h12M4 10h12M4 15h8M15 13.5l2 1.5-2 1.5') },
     { to: '/editor', label: 'Clip editor', icon: icon('M4 5.5h12M4 10h12M4 14.5h7M14.5 13v4M12.5 15h4') },
+    { to: '/captions', label: 'Captions studio', icon: icon('M3.5 5.5h13v9h-13zM6 9h3M11 9h3M6 11.5h8') },
+    { to: '/thumbnails', label: 'Thumbnail studio', icon: icon('M3.5 4.5h13v11h-13zM3.5 13l4-4 3 3 2-2 4 4M13 8a1 1 0 100-2 1 1 0 000 2z') },
   ] },
   { group: 'Library', items: [
     { to: '/music', label: 'Music library', icon: icon('M7.5 14.5V5l8-1.5V13M7.5 14.5a2 2 0 11-4 0 2 2 0 014 0zM15.5 13a2 2 0 11-4 0 2 2 0 014 0z') },
@@ -116,6 +118,8 @@ export default function App() {
             <Route path="/queue" element={<Queue />} />
             <Route path="/moments" element={<Moments />} />
             <Route path="/editor" element={<ClipEditor />} />
+            <Route path="/captions" element={<ClipWorkspace key="captions" view="captions" />} />
+            <Route path="/thumbnails" element={<ClipWorkspace key="thumbnail" view="thumbnail" />} />
             <Route path="/music" element={<MusicPage />} />
             <Route path="/brand" element={<BrandPage />} />
             <Route path="/shorts" element={<Shorts />} />

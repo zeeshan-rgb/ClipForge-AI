@@ -726,7 +726,9 @@ requests.
   existing stages, not a second render path: it sets the clip's segments, and
   `_overlays` applies the word fixes before the captions are built and uses
   the clip's own caption style if it has one; `plan_project_music` uses its
-  own music level. The `edit`
+  own music level; `apply_camera` puts the owner's shift and zoom on the
+  `FramePlan` (`manual_offset`, `manual_zoom`); `render_framed` blends or
+  dims the frames on each side of a join (`transition`), the sound untouched. The `edit`
   job is cut → music → framing → captions for the named clips.
 - Thumbnails (`thumbnails.py`), brand kits (`brand.py`, a watermark placed by
   the same obstacle check as the opening title), caption intelligence

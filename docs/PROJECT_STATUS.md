@@ -17,9 +17,12 @@ permission end date (it was compared with UTC's date). Full suite 690 passed,
 Open, needing the owner: the model 2 benchmark with the AI; the YouTube
 Analytics sign-in and first fetch; a private upload (optional); the Phase 4
 check of the moments picked; real licensed music; real stream footage.
-Left out on purpose (reasons in TASKS.md): AI frame events, a speaker guess,
-a manual camera offset, transitions at joins, separate captions and thumbnail
-pages, emoji, first-3-second retention.
+Added last, at the owner's request and not yet tested (the owner tests
+them): a clip's own camera (move and zoom) and crossfade or dip-to-black at
+its joins (picture only). Left out on purpose (reasons in TASKS.md): AI frame
+events, scores using the new scene signals, emoji. (First-3-second retention
+was built on 2026-12-08: the Performance page shows it once analytics is
+connected.)
 
 ## Where it stands
 
@@ -86,7 +89,7 @@ Stages 3–7 built 2026-12-08 (details and test counts in PHASE12_PLAN.md sectio
   consent, strategy, one experiment at a time.
 
 Open: the owner's real analytics sign-in and first fetch; the AI benchmark of
-model 2; first-3-second retention (not built). Full suite: 655 passed (17 min, 2026-12-08).
+model 2. First-3-second retention was built later the same day (see TASKS.md). Full suite: 655 passed (17 min, 2026-12-08).
 
 ## 2026-11-18 (macOS copy, owner Meeran)
 
@@ -303,7 +306,8 @@ understanding) is next; the rest is not started.
   route is written but has never been run.
 - The AI sees still frames, not moving video or sound. Each call carries about
   28,000 tokens of fixed overhead.
-- No speaker identification; who is talking is inferred from timing.
+- No speaker identification (voices are not recognised). Who is talking on
+  screen is guessed from mouth movement while words are heard (2026-12-09).
 - Framing follows faces only: the gameplay panel is a centred crop and does
   not follow the action; with two people too far apart the camera stays with
   one. Captions avoid faces, not the game's HUD. Real facecam overlays

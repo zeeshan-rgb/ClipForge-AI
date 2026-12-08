@@ -206,8 +206,9 @@ Options: `--port 9000`, `--no-browser`, `--data-dir <folder>`.
   the clip). Fix a caption word the speech-to-text got wrong: it keeps its
   timing and is marked as your change. Every save is kept in the history, and
   "Restore the AI's cut" goes back exactly. Re-cutting the project keeps your
-  edits on the same moment. A clip can also have its own caption style and
-  music level.
+  edits on the same moment. A clip can also have its own caption style,
+  music level and camera (move and zoom), and a crossfade or dip to black
+  where its pieces join (picture only; the sound stays a straight cut).
 - **Clip editor → Thumbnail**: real frames of the final Short, ranked by
   sharpness, light and faces; add words and your logo; 1280×720 and
   1080×1920 go into the export folder, and can be sent to an uploaded Short.

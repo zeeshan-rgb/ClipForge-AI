@@ -122,7 +122,8 @@ Not done, and why:
   API key as the fallback.
 - Platform captions are not used as a transcript source; the local speech
   model handles every source the same way.
-- No speaker identification. It needs a model too heavy for this PC.
+- No speaker identification. It needs a model too heavy for this PC. (Phase 11
+  added a guess at who is speaking from mouth movement; voices are still not recognised.)
 
 Measured here: the small speech model runs about 10x faster than real time on
 clean speech, so a three-hour stream should transcribe in roughly 20–40
@@ -683,10 +684,10 @@ including what was left out and why, is in [TASKS.md](TASKS.md).
 | --- | --- |
 | 11.9 YouTube Shorts optimisation | Done: server-side Shorts checklist enforced by upload and publish, edited text sent to uploaded videos; 23 tests |
 | 11.1 Advanced viral intelligence | Done: 4 new categories, hook score, measured sound and picture quality, transcript context check, flags, movement-burst candidates, duplicates by words; 22 tests; live on two openly licensed videos |
-| 11.2 Scene understanding | Done in part: face tracks, people over time, fades and sudden camera moves, all measured; no AI frame events or speaker guess; 5 tests |
+| 11.2 Scene understanding | Done in part: face tracks, people over time, fades and sudden camera moves, all measured; a speaker guess from mouth movement that the camera follows when two people do not fit; no AI frame events; 8 tests |
 | 11.3 Caption intelligence | Done: Podcast and Storytelling presets, swear-word mask, key words, dimmed unsure words, consented translation track; 6 tests |
 | 11.4 Title, description and thumbnail studio | Done: ranked real frames, owner's design at two sizes, sent to YouTube on request, names and numbers checked in titles; 8 tests |
-| 11.5 Manual clip editor | Done in part: bounds checked by Smart Duration with a recorded override, word fixes keeping timing, per-clip caption style and music level, revisions and exact restore, edits kept through a re-cut; no camera offset or join transitions; 5 tests |
+| 11.5 Manual clip editor | Done in part: bounds checked by Smart Duration with a recorded override, word fixes keeping timing, per-clip caption style and music level, revisions and exact restore, edits kept through a re-cut; per-clip camera and join transitions added afterwards, untested (the owner tests them); 5 tests |
 | 11.6 Creator brand kit | Done: profiles, logo watermark placed clear of faces and text, title tone; 6 tests |
 | 11.7 Batch processing | Done: several links or files at once, queue order, pause and resume, duplicate check |
 | 11.8 Performance feedback loop | Built as Phase 12 |
@@ -726,12 +727,12 @@ Plan, gates and results: [PHASE12_PLAN.md](PHASE12_PLAN.md) (sections 8 and 9).
   images; an applied weight suggestion was offered again on the same evidence;
   a "Minimum viral score" label; `test_moments` updated because the score part descriptions now also cover model 2.
 - Not done: the owner's real analytics sign-in and first fetch; the model 2
-  benchmark with the AI (payoff and dialogue); first-3-second retention.
+  benchmark with the AI (payoff and dialogue). First-3-second retention was
+  built afterwards (TASKS.md).
 
 ## Later
 
-Multiple channels, thumbnail and title A/B testing, a manual camera offset
-and join transitions in the clip editor, AI frame events (would need the
+Multiple channels, thumbnail and title A/B testing, AI frame events (would need the
 owner's decision, since framing never calls the AI).
 
 ## Dependencies (all on D:)

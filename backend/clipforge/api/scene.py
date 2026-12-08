@@ -11,7 +11,8 @@ from sqlalchemy import select
 from .. import scene
 from ..context import AppContext, get_ctx
 from ..framing import samples_from_json
-from ..models import Clip, Project
+from ..captions import clip_words
+from ..models import Clip, Project, TranscriptSegment
 from ..music import to_clip_time
 
 router = APIRouter(prefix="/api", tags=["scene"])
@@ -36,6 +37,9 @@ def project_scene(project_id: int, ctx: AppContext = Depends(get_ctx)) -> dict:
             raise HTTPException(404, "Project not found")
         clips = [(c.id, c.rank, c.part, [list(x) for x in (c.segments or [])], c.framing or {})
                  for c in s.scalars(select(Clip).where(Clip.project_id == project_id).order_by(Clip.rank, Clip.part, Clip.id))]
+        words = [w for r in s.scalars(select(TranscriptSegment).where(TranscriptSegment.project_id == project_id)
+                                      .order_by(TranscriptSegment.start, TranscriptSegment.id))
+                 for w in (r.words or []) if w.get("w")]
     pdir = ctx.settings.project_dir(project_id)
     signals_file = pdir / "video_signals.json"
     signals = json.loads(signals_file.read_text(encoding="utf-8")) if signals_file.is_file() else {}
@@ -45,7 +49,8 @@ def project_scene(project_id: int, ctx: AppContext = Depends(get_ctx)) -> dict:
         faces = pdir / "framing" / str(framing.get("faces_file") or "")
         row: dict = {"id": cid, "rank": rank, "part": part}
         if framing.get("faces_file") and faces.is_file():
-            row["people"] = scene.clip_scene(samples_from_json(json.loads(faces.read_text(encoding="utf-8"))))
+            speech = [(w.s, w.e) for w in clip_words(words, segments)] if segments else []
+            row["people"] = scene.clip_scene(samples_from_json(json.loads(faces.read_text(encoding="utf-8"))), speech)
             row["detector"] = bool(framing.get("detector", True))
         else:
             row["people"] = None
@@ -56,6 +61,7 @@ def project_scene(project_id: int, ctx: AppContext = Depends(get_ctx)) -> dict:
         "source": "measured",
         "seen_in": "sampled frames",
         "note": "Found from the picture by measurement (faces, brightness and movement), never by the AI. "
+                "Who speaks is a guess from mouth movement while words are heard; voices are not recognised. "
                 "Something that happens between two samples, or a face turned away, is missed.",
         "video": {"available": bool(signals), **whole},
         "clips": out_clips,

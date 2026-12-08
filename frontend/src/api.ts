@@ -261,12 +261,15 @@ export interface SceneEvent {
 
 // ---- 11.5: manual clip editor ----
 
+export type Transition = 'cut' | 'crossfade' | 'dip'
+export interface ClipCamera { x: number; y: number; zoom: number; push_in: boolean | null }
+
 export interface EditWord { s: number; e: number; w: string; p: number | null; fixed: string | null; in_clip: boolean }
 
 export interface ClipEdits {
   edited: boolean
   problem: string | null
-  layer: { start: number; end: number; words: Record<string, string>; cut_anyway: string[]; caption_style: CaptionStyle | null; music_gap_db: number | null } | null
+  layer: { start: number; end: number; words: Record<string, string>; cut_anyway: string[]; caption_style: CaptionStyle | null; music_gap_db: number | null; camera: ClipCamera | null; transition: Transition } | null
   start: number
   end: number
   duration: number
@@ -291,6 +294,15 @@ export interface ClipPeople {
   most_people: number
   usual_people: number
   samples: number
+  speakers?: SpeakerGuess
+}
+
+export interface SpeakerGuess {
+  available: boolean
+  note: string
+  method: string
+  stretches: { start: number; end: number; track: number | null; confidence: number | null; result: string }[]
+  by_track: { track: number; seconds: number; share: number }[]
 }
 
 export interface ProjectScene {
@@ -391,6 +403,7 @@ export interface ClipFraming {
   samples: number
   detector: boolean
   follow: boolean
+  follows_speaker?: boolean
   zoom_at: number | null
 }
 
@@ -1244,7 +1257,7 @@ export const api = {
   clipEdits: (projectId: number, clipId: number) => request<ClipEdits>(`/api/projects/${projectId}/clips/${clipId}/edits`),
   checkEdits: (projectId: number, clipId: number, start: number, end: number) =>
     post<EditCheck>(`/api/projects/${projectId}/clips/${clipId}/edits/validate`, { start, end }),
-  saveEdits: (projectId: number, clipId: number, body: { start: number; end: number; words: Record<string, string>; cut_anyway: boolean; caption_style: CaptionStyle | null; music_gap_db: number | null }) =>
+  saveEdits: (projectId: number, clipId: number, body: { start: number; end: number; words: Record<string, string>; cut_anyway: boolean; caption_style: CaptionStyle | null; music_gap_db: number | null; camera: ClipCamera | null; transition: Transition }) =>
     request<{ job: Job; recorded_problems: string[] }>(`/api/projects/${projectId}/clips/${clipId}/edits`, { method: 'PUT', body: JSON.stringify(body) }),
   clipRevisions: (projectId: number, clipId: number) => request<ClipRevision[]>(`/api/projects/${projectId}/clips/${clipId}/revisions`),
   restoreClip: (projectId: number, clipId: number, to: 'ai' | 'revision', revisionId?: number) =>

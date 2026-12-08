@@ -604,6 +604,7 @@ def _framing_view(f: dict | None) -> dict | None:
     return {"requested": f.get("requested"), "layout": f.get("layout"), "layout_label": f.get("layout_label"),
             "reason": f.get("reason"), "subject": f.get("subject"), "samples": f.get("samples"),
             "detector": f.get("detector"), "follow": plan.get("follow"),
+            "follows_speaker": bool((plan.get("path") or {}).get("speaker_samples")),
             "zoom_at": plan.get("anchor") if plan.get("zoom") else None}
 
 

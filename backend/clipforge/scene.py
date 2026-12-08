@@ -2,6 +2,8 @@
 
 - People: faces in each sampled frame (the framing scan, YuNet), followed from sample to sample as tracks, and
   how many people are on screen over time.
+- Speaker guess: during each stretch of speech, the face whose mouth moved most (mouth movement is measured in
+  the framing scan, compared with the upper face so a moving head does not count).
 - Transitions: hard cuts, fades to and from black, and sudden camera moves (`analysis/video_signals.py`).
 
 Everything here is "seen in sampled frames": a face that turns away, or something that happens between two
@@ -20,6 +22,12 @@ MATCH = 0.9  # a face is the same person if it is within this many face widths o
 SIZE_RATIO = 1.8  # ... and no more than this many times bigger or smaller
 GAP = 2  # samples a track may miss (a blink of the detector) before it ends
 MIN_SAMPLES = 2  # a track seen once is not reported
+# speaker guess
+SPEECH_JOIN = 0.6  # words closer than this (seconds) are one stretch of speech
+SPEECH_PAD = 0.15  # a sample this close to a word counts as during speech
+MIN_SEEN = 0.5  # a face must be seen in at least this share of a stretch's samples to be a candidate
+MIN_ACTIVITY = 0.004  # mean mouth movement (share of full brightness) below which no mouth is moving
+UNCLEAR = 0.3  # below this confidence the stretch is reported as unclear, not given to anyone
 
 
 def _predict(track: dict, ahead: int) -> Box:
@@ -64,9 +72,11 @@ def track_faces(samples: list[Sample]) -> list[dict[str, Any]]:
             live[ti]["idx"].append(i)
             live[ti]["boxes"].append(sample.faces[fi])
             live[ti]["t"].append(sample.t)
+            live[ti]["mouth"].append(sample.mouth[fi] if sample.mouth and fi < len(sample.mouth) else None)
         for fi, face in enumerate(sample.faces):
             if fi not in used_f:
-                tracks.append({"idx": [i], "boxes": [face], "t": [sample.t]})
+                tracks.append({"idx": [i], "boxes": [face], "t": [sample.t],
+                               "mouth": [sample.mouth[fi] if sample.mouth and fi < len(sample.mouth) else None]})
     out = []
     for t in tracks:
         if len(t["idx"]) < MIN_SAMPLES:
@@ -75,7 +85,8 @@ def track_faces(samples: list[Sample]) -> list[dict[str, Any]]:
         mean = Box(sum(b.x for b in t["boxes"]) / n, sum(b.y for b in t["boxes"]) / n,
                    sum(b.w for b in t["boxes"]) / n, sum(b.h for b in t["boxes"]) / n)
         out.append({"start": round(t["t"][0], 2), "end": round(t["t"][-1], 2), "samples": n,
-                    "box": mean.to_list(), "path": [[round(tt, 2), *b.to_list()] for tt, b in zip(t["t"], t["boxes"])]})
+                    "box": mean.to_list(), "path": [[round(tt, 2), *b.to_list()] for tt, b in zip(t["t"], t["boxes"])],
+                    "mouth": t["mouth"]})
     out.sort(key=lambda t: (t["start"], t["box"][0]))
     for n, t in enumerate(out, 1):
         t["id"] = n
@@ -96,13 +107,88 @@ def people_over_time(samples: list[Sample]) -> list[dict[str, Any]]:
     return out
 
 
-def clip_scene(samples: list[Sample]) -> dict[str, Any]:
-    """A clip's people: tracks and counts from its face scan."""
+def _stretches(speech: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Speech as stretches: words closer than SPEECH_JOIN seconds belong together."""
+    out: list[list[float]] = []
+    for a, b in sorted(speech):
+        if out and a - out[-1][1] <= SPEECH_JOIN:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [(a, b) for a, b in out]
+
+
+def _mean(values: list[float]) -> float | None:
+    return sum(values) / len(values) if values else None
+
+
+def speakers(tracks: list[dict], speech: list[tuple[float, float]]) -> dict[str, Any]:
+    """A guess at who is speaking, from mouth movement only: during each stretch of speech, the face whose mouth
+    moved most, compared with the other faces and with that face when nobody is speaking. No AI, no voices.
+
+    It cannot tell a voice from off screen, someone talking with their mouth hidden, or a face that only chews or
+    smiles in time with someone else's words, so every stretch carries a confidence and an "unclear" result is
+    reported as such rather than guessed.
+    """
+    measured = [t for t in tracks if any(m is not None for m in t.get("mouth") or [])]
+    base = {"source": "measured", "method": "mouth movement in sampled frames, matched with when words are heard"}
+    if not tracks:
+        return {**base, "available": False, "note": "No faces were found in this clip.", "stretches": [], "by_track": []}
+    if not measured:
+        return {**base, "available": False, "stretches": [], "by_track": [],
+                "note": "Mouth movement was not measured for this clip (framed before the speaker guess was added). "
+                        "Framing it again measures it."}
+    if not speech:
+        return {**base, "available": False, "note": "No words were heard in this clip.", "stretches": [], "by_track": []}
+
+    def talking(t: float) -> bool:
+        return any(a - SPEECH_PAD <= t <= b + SPEECH_PAD for a, b in speech)
+
+    quiet = {}
+    for tr in measured:
+        quiet[tr["id"]] = _mean([m for (tt, *_b), m in zip(tr["path"], tr["mouth"]) if m is not None and not talking(tt)])
+    out = []
+    for a, b in _stretches(speech):
+        cands = []
+        for tr in measured:
+            inside = [m for (tt, *_b), m in zip(tr["path"], tr["mouth"]) if a <= tt <= b and m is not None]
+            if len(inside) >= max(1, round((b - a) * 5 * MIN_SEEN)):
+                cands.append((sum(inside) / len(inside), tr["id"]))
+        row: dict[str, Any] = {"start": round(a, 2), "end": round(b, 2), "track": None, "confidence": None}
+        cands.sort(reverse=True)
+        if not cands or cands[0][0] < MIN_ACTIVITY:
+            row["result"] = "no moving mouth seen" if cands else "no face seen"
+        else:
+            top, tid = cands[0]
+            rival = cands[1][0] if len(cands) > 1 else None
+            calm = quiet.get(tid)
+            margins = [(top - x) / top for x in (rival, calm) if x is not None]
+            conf = max(0.0, min(margins)) if margins else 0.3  # nothing to compare with: a weak guess at most
+            row["confidence"] = round(conf, 2)
+            row["track"] = tid if conf >= UNCLEAR else None
+            row["result"] = "speaking" if conf >= UNCLEAR else "unclear"
+            row["candidate"] = tid
+        out.append(row)
+    total = sum(r["end"] - r["start"] for r in out) or 1.0
+    by = []
+    for tr in tracks:
+        secs = sum(r["end"] - r["start"] for r in out if r["track"] == tr["id"])
+        by.append({"track": tr["id"], "seconds": round(secs, 1), "share": round(secs / total, 2)})
+    named = sum(1 for r in out if r["track"] is not None)
+    return {**base, "available": True, "stretches": out, "by_track": by,
+            "note": f"{named} of {len(out)} stretches of speech matched to a face; the rest are unclear or "
+                    "have no face with a moving mouth (a voice from off screen, for example)."}
+
+
+def clip_scene(samples: list[Sample], speech: list[tuple[float, float]] | None = None) -> dict[str, Any]:
+    """A clip's people: tracks and counts from its face scan, and (with the clip's word timings) who speaks."""
     tracks = track_faces(samples)
     counts = [len(s.faces) for s in samples]
     people = people_over_time(samples)
     typical = max(set(counts), key=counts.count) if counts else 0
-    return {"tracks": tracks, "people": people, "most_people": max(counts, default=0), "usual_people": typical,
+    who = speakers(tracks, speech or [])
+    return {"tracks": [{k: v for k, v in t.items() if k != "mouth"} for t in tracks], "people": people,
+            "most_people": max(counts, default=0), "usual_people": typical, "speakers": who,
             "samples": len(samples), "source": "measured", "seen_in": "sampled frames"}
 
 

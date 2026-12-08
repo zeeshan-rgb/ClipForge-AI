@@ -55,11 +55,28 @@ Shorts only.
       in 12 minutes; spot-checked frames were real fades and tilts. Not built:
       AI frame events (explosion, win, celebration...) and the AI vision
       provider (framing must not call the AI, and the AI layer takes no
-      images); the active-speaker guess (the stored scan keeps face boxes,
-      not mouth landmarks); framing does not yet use the tracks to choose who
-      to follow, and moments do not use the new events. Videos analysed
+      images); moments do not use the new events. The speaker guess was
+      added the same day (below). Videos analysed
       before this have no fades or camera moves until "Run analysis again"
       (which also asks the AI to pick moments again).
+- [x] 11.2 Speaker guess (2026-12-09). The face scan now also measures, per
+      face, how much the mouth (lower third of the face box) changed since the
+      previous sample beyond the change in the upper face, so a moving head or
+      a change of light is not counted. During each stretch of speech (word
+      timings, words under 0.6 s apart joined) the face whose mouth moved most
+      is the guess, with a confidence against the other faces and against the
+      same face when nobody speaks; under 0.3 it is "unclear", and speech with
+      no moving mouth (a voice off screen) goes to nobody. Shown in the Clip
+      editor's Framing section ("the face on the left 60% of the speech") and
+      in `GET /api/projects/{id}/scene`. As approved in the plan (2.7), it is
+      used for one thing only: when two people do not fit in the frame
+      together, the camera goes to whoever seems to be speaking. Measured, no
+      AI, voices are not recognised. Scans stored before this are read again
+      once, when the clip is next framed. Tests (`test_scene.py`, 3): a
+      generated video of two "faces" whose mouths open in turn while the right
+      head also brightens and darkens (the brightening is not counted; each
+      stretch goes to the right face); the "cannot tell" cases; and the
+      camera moving to the second speaker.
 - [x] 11.3 Caption intelligence (2026-12-09). Presets Podcast and
       Storytelling. Caption style options: mask swear words (first letter kept,
       "f***"; word count and timing unchanged; flagged in the caption checks),
@@ -113,9 +130,14 @@ Shorts only.
       a sentence-end cut and one word fix saved and rendered. Also (added the same
       day): a clip can have its own caption style and its own music level
       (dB under speech) instead of the project's; saving only those does not
-      check the cut again. Not built: a manual camera offset and zoom, and
-      crossfade or dip-to-black at the joins (the joins stay hard cuts, as
-      before).
+      check the cut again. Later the same day, at the owner's request
+      and not tested by Claude (the owner tests them): the clip's own camera
+      (move left/right and up/down, extra zoom up to 2.5×, push-in on or off;
+      moving and zooming apply to the Full screen and Reaction layouts) and
+      what the picture does where the pieces join (straight cut, a 0.5 s
+      crossfade, or a dip to black). Transitions change the picture only: the
+      sound stays a straight cut, because the clip's own sound is never
+      processed, and the clip keeps its length and caption timing.
 - [x] 11.6 Creator brand kit (2026-12-09). Settings → Brand kits: profiles
       (new `brand_profiles` table) with creator name, caption style, font and
       colours, layout, a tone for the AI's titles, thumbnail font and colour,
@@ -157,8 +179,12 @@ Shorts only.
       sideways (fixed: grid columns that would not shrink, a long FFmpeg path,
       the brand row's buttons, section headers that did not wrap). A Detected
       moments page (pick a project; the same panel as on the project page,
-      with its video) was added the same day. Not built as separate pages:
-      Captions studio and Thumbnail studio stay inside the Clip editor.
+      with its video) was added the same day. Captions studio (`/captions`)
+      and Thumbnail studio (`/thumbnails`) were then made their own pages:
+      the same project and clip picker as the Clip editor, showing only the
+      caption panels (style, word fixes, checks, lines) or the title and
+      thumbnail panels, with links to the same clip in the other pages. The
+      Clip editor still has everything.
 
 ## Shorts quality and growth (requested 2026-11-18)
 

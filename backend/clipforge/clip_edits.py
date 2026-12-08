@@ -19,6 +19,18 @@ SENTENCE_END = (".", "!", "?", "…")
 FOLLOW_ON = 0.7  # a next word starting within this many seconds carries the sentence on
 
 
+CROP_LAYOUTS = ("full", "reaction")  # the layouts whose picture is one crop the owner can move
+TRANSITIONS = ("cut", "crossfade", "dip")
+
+
+class Camera(BaseModel):
+    """The owner's camera for one clip, on top of the planned one: shift and zoom, and the push-in on or off."""
+    x: float = Field(default=0.0, ge=-0.5, le=0.5)  # share of the source's width; + moves the view right
+    y: float = Field(default=0.0, ge=-0.5, le=0.5)  # share of the source's height; + moves the view down
+    zoom: float = Field(default=1.0, ge=1.0, le=2.5)  # extra zoom on top of the planned crop
+    push_in: bool | None = None  # None: the project's setting
+
+
 class EditLayer(BaseModel):
     start: float = Field(ge=0)
     end: float = Field(gt=0)
@@ -27,6 +39,15 @@ class EditLayer(BaseModel):
     ai: dict[str, Any] | None = None  # the AI's version: start, end, segments, duration
     caption_style: dict[str, Any] | None = None  # this clip's own caption style, instead of the project's
     music_gap_db: int | None = Field(default=None, ge=6, le=30)  # how far the music sits under speech, this clip only
+    camera: Camera | None = None  # the owner's camera (full screen and reaction layouts)
+    transition: str = "cut"  # what the picture does where two kept ranges meet: cut, crossfade or dip to black
+
+    @field_validator("transition")
+    @classmethod
+    def _known_transition(cls, v: str) -> str:
+        if v not in TRANSITIONS:
+            raise ValueError(f"The transition must be one of: {', '.join(TRANSITIONS)}")
+        return v
 
     @field_validator("caption_style")
     @classmethod
@@ -54,6 +75,27 @@ def style_for(edits: dict | None, project_style):
 
     layer, _bad = parse(edits)
     return CaptionStyle(**layer.caption_style) if layer and layer.caption_style else project_style
+
+
+def apply_camera(plan, edits: dict | None):
+    """The framing plan with the owner's camera on top, or the plan as it is."""
+    import dataclasses
+
+    layer, _bad = parse(edits)
+    cam = layer.camera if layer else None
+    if cam is None:
+        return plan
+    changes: dict[str, Any] = {}
+    if cam.push_in is not None:
+        changes["zoom"] = cam.push_in
+    if plan.layout in CROP_LAYOUTS:
+        changes["manual_offset"], changes["manual_zoom"] = [cam.x, cam.y], cam.zoom
+    return dataclasses.replace(plan, **changes) if changes else plan
+
+
+def transition_for(edits: dict | None) -> str:
+    layer, _bad = parse(edits)
+    return layer.transition if layer else "cut"
 
 
 def gap_for(edits: dict | None, project_gap: int) -> int:

@@ -31,6 +31,8 @@ from .media import read_frames
 
 OUT_W, OUT_H = 1080, 1920
 SAMPLE_FPS = 5.0
+MOUTH_TOP, MOUTH_BOTTOM = 0.62, 0.95  # the mouth: this share of the face box down from its top
+UPPER_TOP, UPPER_BOTTOM = 0.15, 0.45  # eyes and forehead, the comparison for head movement
 DETECT_WIDTH = 1280
 MIN_FACE_PX = 10  # at detection size: anything smaller is noise
 FACE_SCORE = 0.7
@@ -161,14 +163,47 @@ class Box:
 class Sample:
     t: float  # seconds into the clip
     faces: list[Box]
+    # per face: how much its mouth moved since the previous sample, beyond the rest of the face (0..1);
+    # None when not measured (a scan from before this was added, or the first sample of a stretch)
+    mouth: list[float | None] | None = None
 
 
 def samples_to_json(samples: list[Sample]) -> list[list[Any]]:
-    return [[s.t, [f.to_list() for f in s.faces]] for s in samples]
+    return [[s.t, [f.to_list() for f in s.faces], s.mouth] if s.mouth is not None
+            else [s.t, [f.to_list() for f in s.faces]] for s in samples]
 
 
 def samples_from_json(data: list[list[Any]]) -> list[Sample]:
-    return [Sample(float(t), [Box.of(f) for f in faces]) for t, faces in data]
+    return [Sample(float(row[0]), [Box.of(f) for f in row[1]], list(row[2]) if len(row) > 2 and row[2] is not None
+                   else None) for row in data]
+
+
+def scan_has_mouth(data: list[list[Any]]) -> bool:
+    """Whether a stored face scan measured mouth movement (scans from before the speaker guess did not)."""
+    return not data or any(len(row) > 2 for row in data)
+
+
+def _grey(frame: np.ndarray, x0: float, y0: float, x1: float, y1: float) -> np.ndarray | None:
+    h, w = frame.shape[:2]
+    a, b = max(0, int(x0)), min(w, int(math.ceil(x1)))
+    c, d = max(0, int(y0)), min(h, int(math.ceil(y1)))
+    if b - a < 2 or d - c < 2:
+        return None
+    return frame[c:d, a:b].astype(np.float32).mean(axis=2)
+
+
+def mouth_motion(prev: np.ndarray, cur: np.ndarray, box: tuple[float, float, float, float]) -> float | None:
+    """How much the mouth of the face at `box` (detection pixels) changed between two frames, beyond the change
+    in the upper face, so a head that moves or a light that changes does not count as talking. 0..1, measured."""
+    x, y, w, h = box
+    regions = []
+    for top, bottom in ((MOUTH_TOP, MOUTH_BOTTOM), (UPPER_TOP, UPPER_BOTTOM)):
+        a = _grey(prev, x + 0.2 * w, y + top * h, x + 0.8 * w, y + bottom * h)
+        b = _grey(cur, x + 0.2 * w, y + top * h, x + 0.8 * w, y + bottom * h)
+        if a is None or b is None or a.shape != b.shape:
+            return None
+        regions.append(float(np.abs(a - b).mean()) / 255.0)
+    return round(max(0.0, regions[0] - regions[1]), 4)
 
 
 # ---- finding faces ------------------------------------------------------------------------
@@ -219,13 +254,18 @@ def scan_faces(
     offset = 0.0
     for a, b in segments:
         count = max(1, int((b - a) * SAMPLE_FPS))
+        prev = None
         for k, frame in enumerate(read_frames(settings, video, a, b, SAMPLE_FPS, (dw, dh))):
             if k >= count:
                 break
-            faces = [Box(x * scale, y * scale, w * scale, h * scale) for x, y, w, h in detector.detect(frame)]
-            samples.append(Sample(round(offset + k / SAMPLE_FPS, 3), faces))
+            found = [tuple(float(v) for v in f) for f in detector.detect(frame)]
+            faces = [Box(x * scale, y * scale, w * scale, h * scale) for x, y, w, h in found]
+            mouth = [mouth_motion(prev, frame, f) if prev is not None else None for f in found]
+            samples.append(Sample(round(offset + k / SAMPLE_FPS, 3), faces, mouth))
+            prev = frame
             if check and k % 10 == 0:
                 check()
+        prev = None  # one frame kept at a time, and none past the stretch
         offset += b - a
     return samples
 
@@ -466,7 +506,8 @@ def _limit_speed(values: np.ndarray, max_step: float) -> np.ndarray:
 
 
 def camera_path(
-    samples: list[Sample], W: float, H: float, follow: bool, cuts: list[float] | None = None
+    samples: list[Sample], W: float, H: float, follow: bool, cuts: list[float] | None = None,
+    speaking: dict[int, Box] | None = None,
 ) -> dict[str, list[float]]:
     """Where the camera points over the clip (source pixels): smooth, never jittery, and free to jump at a cut.
 
@@ -481,7 +522,7 @@ def camera_path(
     ys = np.full(len(ts), np.nan)
     prev: tuple[float, float] | None = None
     for i, s in enumerate(samples):
-        target = follow_target(s.faces, H, crop_w, prev)
+        target = follow_target(s.faces, H, crop_w, prev, (speaking or {}).get(i))
         if target is not None:
             xs[i], ys[i] = target
             prev = target
@@ -500,7 +541,8 @@ def camera_path(
         out_x[a:b] = _limit_speed(_smooth(_fill(xs[a:b], W / 2), SMOOTH_SIGMA), step)
         out_y[a:b] = _limit_speed(_smooth(_fill(ys[a:b], H / 2), SMOOTH_SIGMA), step)
     return {"t": [round(float(t), 3) for t in ts], "x": [round(float(x), 1) for x in out_x],
-            "y": [round(float(y), 1) for y in out_y], "cuts": all_cuts}
+            "y": [round(float(y), 1) for y in out_y], "cuts": all_cuts,
+            "speaker_samples": sum(1 for i in (speaking or {}) if i < len(samples))}
 
 
 def prominent(faces: list[Box], H: float) -> list[Box]:
@@ -512,12 +554,13 @@ def prominent(faces: list[Box], H: float) -> list[Box]:
     return [f for f in faces if f.area >= 0.5 * top]
 
 
-def follow_target(faces: list[Box], H: float, crop_w: float, prev: tuple[float, float] | None
-                  ) -> tuple[float, float] | None:
+def follow_target(faces: list[Box], H: float, crop_w: float, prev: tuple[float, float] | None,
+                  speaker: Box | None = None) -> tuple[float, float] | None:
     """Where to point the camera for one sample: everyone worth framing if they fit, else one person.
 
-    With two people who do not fit together, the camera stays with the one it
-    was on, unless the other is clearly the bigger face.
+    With two people who do not fit together, the camera goes to the one the speaker guess says is talking
+    (`scene.speakers`, from mouth movement); without a guess it stays with the one it was on, unless the other
+    is clearly the bigger face.
     """
     main = prominent(faces, H)
     if not main:
@@ -525,6 +568,10 @@ def follow_target(faces: list[Box], H: float, crop_w: float, prev: tuple[float, 
     x0, x1 = min(f.x for f in main), max(f.x1 for f in main)
     if x1 - x0 <= 0.9 * crop_w:
         return (x0 + x1) / 2, float(np.mean([f.cy for f in main]))
+    if speaker is not None:
+        talking = min(main, key=lambda f: abs(f.cx - speaker.cx))
+        if abs(talking.cx - speaker.cx) <= speaker.w:
+            return talking.cx, talking.cy
     largest = max(main, key=lambda f: f.area)
     if prev is not None:
         nearest = min(main, key=lambda f: abs(f.cx - prev[0]))
@@ -566,6 +613,10 @@ class FramePlan:
     zoom: bool = True
     follow: bool = False
     cam_off: list[list[float]] = field(default_factory=list)  # clip times when the stacked panel is hidden
+    # 11.5: the owner's own camera for this clip: a shift (share of the source's width and height) and extra
+    # zoom on top of the planned crop. Used by the layouts that crop one picture (full screen, follow, reaction).
+    manual_offset: list[float] = field(default_factory=lambda: [0.0, 0.0])
+    manual_zoom: float = 1.0
 
     def cam_hidden(self, t: float) -> bool:
         return any(a <= t < b for a, b in self.cam_off)
@@ -586,13 +637,14 @@ class FramePlan:
 
     def _vertical_crop(self, t: float, base: float = 1.0) -> Box:
         W, H = self.src_w, self.src_h
-        z = base * self.zoom_factor(t)
+        z = base * self.manual_zoom * self.zoom_factor(t)
         h = H / z
         w = h * 9 / 16
         if w > W:  # a source already narrower than 9:16
             w = W / z
             h = min(H, w * 16 / 9)
         x, y = self.point(t)
+        x, y = x + self.manual_offset[0] * W, y + self.manual_offset[1] * H
         return Box(x - w / 2, y - h / 2, w, h).inside(W, H)
 
     def regions(self, t: float) -> list[tuple[Box, Box, str]]:
@@ -658,14 +710,17 @@ class FramePlan:
     def to_dict(self) -> dict[str, Any]:
         return {"layout": self.layout, "src": [self.src_w, self.src_h], "path": self.path,
                 "facecam": self.facecam.to_list() if self.facecam else None,
-                "anchor": self.anchor, "zoom": self.zoom, "follow": self.follow, "cam_off": self.cam_off}
+                "anchor": self.anchor, "zoom": self.zoom, "follow": self.follow, "cam_off": self.cam_off,
+                "manual_offset": self.manual_offset, "manual_zoom": self.manual_zoom}
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> "FramePlan":
         return FramePlan(layout=d["layout"], src_w=int(d["src"][0]), src_h=int(d["src"][1]), path=d["path"],
                          facecam=Box.of(d["facecam"]) if d.get("facecam") else None, anchor=d.get("anchor"),
                          zoom=bool(d.get("zoom", True)), follow=bool(d.get("follow", False)),
-                         cam_off=[list(map(float, x)) for x in d.get("cam_off") or []])
+                         cam_off=[list(map(float, x)) for x in d.get("cam_off") or []],
+                         manual_offset=[float(v) for v in (d.get("manual_offset") or [0.0, 0.0])[:2]],
+                         manual_zoom=float(d.get("manual_zoom") or 1.0))
 
 
 def stacked_regions(W: float, H: float, cam: Box | None) -> list[tuple[Box, Box, str]]:
@@ -718,14 +773,41 @@ def facecam_gaps(samples: list[Sample], cam: Box) -> list[list[float]]:
 def plan_clip(
     samples: list[Sample], src_w: int, src_h: int, requested: str | None, anchor: float | None,
     cuts: list[float], zoom: bool = True, facecam: Box | None = None, video_checked: bool = False,
+    speech: list[tuple[float, float]] | None = None,
 ) -> tuple[FramePlan, Subject, str]:
-    """The framing for one clip from its face samples: layout, camera path and zoom."""
+    """The framing for one clip from its face samples: layout, camera path and zoom.
+
+    With the clip's word timings (`speech`), the camera goes to whoever the speaker guess says is talking when
+    two people do not fit in the frame together. Measured from mouth movement; no AI.
+    """
     subject = classify(samples, src_w, src_h, facecam, video_checked)
     layout, reason = choose_layout(subject, requested, src_w / max(src_h, 1) >= LANDSCAPE)
     follow = layout in ("full", "reaction") and subject.kind == "face"
-    path = camera_path(samples, src_w, src_h, follow, cuts)
+    path = camera_path(samples, src_w, src_h, follow, cuts, speaking_boxes(samples, speech) if follow and speech else None)
     cam_off = facecam_gaps(samples, subject.facecam) if layout == "stacked" and subject.facecam else []
     return FramePlan(layout, src_w, src_h, path, subject.facecam, anchor, zoom, follow, cam_off), subject, reason
+
+
+def speaking_boxes(samples: list[Sample], speech: list[tuple[float, float]]) -> dict[int, Box]:
+    """For each sample during a stretch of speech the speaker guess gave to a face: that face's box."""
+    from . import scene  # scene imports this module
+
+    tracks = scene.track_faces(samples)
+    if len(tracks) < 2:
+        return {}
+    who = scene.speakers(tracks, speech)
+    by_id = {t["id"]: t for t in tracks}
+    out: dict[int, Box] = {}
+    for row in who.get("stretches") or []:
+        track = by_id.get(row.get("track"))
+        if track is None:
+            continue
+        for i, s in enumerate(samples):
+            if row["start"] <= s.t <= row["end"]:
+                near = [Box(*p[1:5]) for p in track["path"] if abs(p[0] - s.t) < 0.01]
+                if near:
+                    out[i] = near[0]
+    return out
 
 
 # ---- composing a frame ------------------------------------------------------------------------

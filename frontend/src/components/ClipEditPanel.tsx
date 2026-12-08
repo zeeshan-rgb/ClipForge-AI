@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { ApiError, api, type CaptionStyle, type Clip, type ClipEdits, type EditCheck, type Project } from '../api'
+import { ApiError, api, type CaptionStyle, type Clip, type ClipCamera, type Transition, type ClipEdits, type EditCheck, type Project } from '../api'
 import { CaptionStyleForm } from './CaptionStyleForm'
 import { duration as clock } from '../format'
 import { Badge, ErrorNote, Section, Spinner } from '../ui'
@@ -25,6 +25,8 @@ function Editor({ project, clip, busy, data }: { project: Project; clip: Clip; b
   const [pick, setPick] = useState<'start' | 'end'>('start')
   const [style, setStyle] = useState<CaptionStyle | null>(data.layer?.caption_style ?? null)
   const [gap, setGap] = useState<number | null>(data.layer?.music_gap_db ?? null)
+  const [camera, setCamera] = useState<ClipCamera | null>(data.layer?.camera ?? null)
+  const [transition, setTransition] = useState<Transition>(data.layer?.transition ?? 'cut')
   const [check, setCheck] = useState<EditCheck | null>(null)
   const [refused, setRefused] = useState<string[] | null>(null)
   const revs = useQuery({ queryKey: ['clip-revisions', clip.id, clip.start, clip.end, clip.edited], queryFn: () => api.clipRevisions(project.id, clip.id) })
@@ -40,7 +42,7 @@ function Editor({ project, clip, busy, data }: { project: Project; clip: Clip; b
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start, end])
   const save = useMutation({
-    mutationFn: () => api.saveEdits(project.id, clip.id, { start, end, words: fixes, cut_anyway: anyway, caption_style: style, music_gap_db: gap }),
+    mutationFn: () => api.saveEdits(project.id, clip.id, { start, end, words: fixes, cut_anyway: anyway, caption_style: style, music_gap_db: gap, camera, transition }),
     onSuccess: () => { setRefused(null); refresh() },
     onError: (e) => {
       const body = e instanceof ApiError ? (e.body as { problems?: string[] } | null) : null
@@ -56,7 +58,8 @@ function Editor({ project, clip, busy, data }: { project: Project; clip: Clip; b
   const changed = Object.keys(fixes).length
   const unchanged = round(start) === round(data.start) && round(end) === round(data.end) &&
     JSON.stringify(fixes) === JSON.stringify(data.layer?.words ?? {}) &&
-    JSON.stringify(style) === JSON.stringify(data.layer?.caption_style ?? null) && gap === (data.layer?.music_gap_db ?? null)
+    JSON.stringify(style) === JSON.stringify(data.layer?.caption_style ?? null) && gap === (data.layer?.music_gap_db ?? null) &&
+    JSON.stringify(camera) === JSON.stringify(data.layer?.camera ?? null) && transition === (data.layer?.transition ?? 'cut')
 
   return (
     <Section title="Edit the cut" aside={data.edited ? <Badge tone="info">Edited by you</Badge> : <Badge>The AI's cut</Badge>}>
@@ -157,6 +160,51 @@ function Editor({ project, clip, busy, data }: { project: Project; clip: Clip; b
           </div>
         )}
         {!clip.music?.used && gap !== null && <p className="hint">This clip has no music at the moment, so the level changes nothing yet.</p>}
+
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={camera !== null}
+            onChange={(e) => setCamera(e.target.checked ? { x: 0, y: 0, zoom: 1, push_in: null } : null)} />
+          Its own camera (move and zoom the picture)
+        </label>
+        {camera && (
+          <div className="mt-2 space-y-2 rounded-md border border-line p-3 text-sm">
+            {!['full', 'reaction'].includes(clip.framing?.layout ?? '') && (
+              <p className="hint">Moving and zooming apply to the Full screen and Reaction layouts; this clip uses
+                {' '}{clip.framing?.layout_label ?? 'another layout'}, so only the push-in setting below changes it.</p>
+            )}
+            {([['x', 'Left / right', -0.5, 0.5, 0.01], ['y', 'Up / down', -0.5, 0.5, 0.01], ['zoom', 'Zoom', 1, 2.5, 0.05]] as const).map(([k, label, min, max, step]) => (
+              <label key={k} className="flex items-center gap-3">
+                <span className="w-24 shrink-0">{label}</span>
+                <input type="range" min={min} max={max} step={step} value={camera[k]} className="w-full accent-accent"
+                  onChange={(e) => setCamera({ ...camera, [k]: e.target.valueAsNumber })} />
+                <span className="w-14 shrink-0 text-right tabular-nums text-accent">
+                  {k === 'zoom' ? `${camera.zoom.toFixed(2)}×` : `${Math.round(camera[k] * 100)}%`}
+                </span>
+              </label>
+            ))}
+            <label className="flex items-center gap-3">
+              <span className="w-24 shrink-0">Push-in</span>
+              <select className="input h-8 w-auto py-0 text-sm" value={camera.push_in === null ? '' : String(camera.push_in)}
+                onChange={(e) => setCamera({ ...camera, push_in: e.target.value === '' ? null : e.target.value === 'true' })}>
+                <option value="">The project's setting</option>
+                <option value="true">On</option>
+                <option value="false">Off</option>
+              </select>
+            </label>
+            <p className="hint">The crop never leaves the picture: a move past the edge stops at it. Faces are still kept clear of the captions.</p>
+          </div>
+        )}
+        {data.segments.length > 1 && (
+          <label className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+            <span>Where the {data.segments.length} pieces join</span>
+            <select className="input h-8 w-auto py-0 text-sm" value={transition} onChange={(e) => setTransition(e.target.value as Transition)}>
+              <option value="cut">Straight cut</option>
+              <option value="crossfade">Crossfade (0.5 s)</option>
+              <option value="dip">Dip to black (0.5 s)</option>
+            </select>
+            <span className="hint w-full">Picture only: the sound stays a straight cut, as the clip's own sound is never processed. The clip keeps its length.</span>
+          </label>
+        )}
       </div>
 
       {refused && <div className="mt-2"><ErrorNote>{`Not saved: ${refused.join(' ')} Tick “Cut here anyway” to keep it.`}</ErrorNote></div>}
@@ -169,6 +217,7 @@ function Editor({ project, clip, busy, data }: { project: Project; clip: Clip; b
         <button type="button" className="btn" disabled={unchanged} onClick={() => {
           setStart(round(data.start)); setEnd(round(data.end)); setFixes(data.layer?.words ?? {}); setAnyway(false)
           setStyle(data.layer?.caption_style ?? null); setGap(data.layer?.music_gap_db ?? null)
+          setCamera(data.layer?.camera ?? null); setTransition(data.layer?.transition ?? 'cut')
         }}>Undo changes</button>
         {data.edited && (
           <button type="button" className="btn" disabled={busy || restore.isPending} onClick={() => restore.mutate({ to: 'ai' })}>

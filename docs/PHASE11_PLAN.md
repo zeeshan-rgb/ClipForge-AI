@@ -520,9 +520,9 @@ server (today the checklist is assembled in the browser):
 | Processing queue | — | new (11.7) |
 | Detected moments | Moments panel | new page wrapping the panel |
 | Clip editor | Clip editor | extended (11.5) |
-| Captions studio | inside the Clip editor | own tab (11.3) |
+| Captions studio | own page `/captions` (2026-12-09) | own tab (11.3) |
 | Music library | inside Settings | own page |
-| Thumbnail studio | — | new (11.4) |
+| Thumbnail studio | own page `/thumbnails` (2026-12-09) | new (11.4) |
 | Brand kit | — | new (11.6) |
 | YouTube publishing | Generated Shorts | rename; checklist (11.9) |
 | Performance analytics | — | new (11.8) |
@@ -585,7 +585,7 @@ Google Cloud client); 11.1 starts after it, and 11.9 does not depend on it.
 | 11.4 Title, description and thumbnail studio | Done 2026-12-09 (see TASKS.md) |
 | 11.6 Creator brand kit | Done 2026-12-09 (see TASKS.md) |
 | 11.3 Caption intelligence | Done 2026-12-09 (see TASKS.md) |
-| 11.2 Scene understanding | Done in part 2026-12-09: local measurement only (see TASKS.md) |
+| 11.2 Scene understanding | Done in part 2026-12-09: local measurement only, speaker guess from mouth movement (see TASKS.md); no AI frame events |
 | 11.5 Manual clip editor | Done in part 2026-12-09: bounds, word fixes, revisions, restore (see TASKS.md) |
 | 11.10 Unified creator studio | Done in part 2026-12-09: grouped navigation, queue and library pages, phone width (see TASKS.md) |
 
