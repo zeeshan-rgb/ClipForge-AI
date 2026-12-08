@@ -71,6 +71,9 @@ request for 2 Shorts a day for US, UK, Australian and Indian viewers.
       07:30 and 21:30 IST (see README for why), category Entertainment.
 - [x] **Permissions page** (`outreach.py`, `gmail.py`): streamer permission
       requests from the owner's Gmail, replies tracked, approval by the owner.
+      Since 2026-12-08 (Phase 12, Stage 2) every email, follow-ups included,
+      goes only when the owner presses Send; the background round sends nothing
+      and a stored `auto_send` is ignored.
 - [x] **Opening title** (`title_overlay.py`, `api/title.py`, Clip editor →
       Opening title), added 2026-12-06: an optional title and subtitle on each
       Short for its first 3 s (0.5–10 s). It has font, size, colours, outline,
@@ -283,3 +286,35 @@ under 30 setting combinations checked against real word timings.
 - Checked on one synthetic spoken video. Not yet run on real stream footage.
 - In Smart mode a part can exceed the tolerance when a moment needs more
   parts than the maximum allows. The clip says so in its reasons.
+
+## Phase 12 — Performance Intelligence (plan: [PHASE12_PLAN.md](PHASE12_PLAN.md))
+
+- [x] **Outreach is manual only** (Stage 2): no background sending, no
+      scheduled follow-up; a due follow-up is pointed out with a Send button.
+- [~] **Analytics foundation** (`analytics.py`, `api/analytics.py`, Stage 2):
+      separate read-only consent, collection off by default, one batched query
+      per 200 Shorts plus channel series and totals, once a day unless
+      refreshed, resumable job, per-figure source tags, delete-all. Built and
+      tested against a stand-in; not yet tried against the owner's real
+      channel, and there is no dashboard page yet (Stage 3).
+- [x] **Backup before a schema change** (`db.backup_database`): automatic,
+      WAL included, checked by row counts and integrity before the upgrade.
+- [~] **Performance page** (Stage 3): built and checked with made-up figures
+      on the test server; waits for real figures from the owner's channel.
+- [x] **Monetization tracker** (Stage 4): thresholds as settings with source
+      links and "last checked", progress and daily figures needed.
+- [x] **Rights states** (Stage 4): pending, not authorised, valid until,
+      conditions; publishing refused in the API, upload stage, scheduling and
+      export.
+- [x] **Today** (Stage 4): the daily view on the Dashboard.
+- [x] **Suggest hooks** (Stage 5): hooks, titles, caption ideas, story and
+      edges; one AI request per press; nothing applied by itself.
+- [~] **Score model 2** (Stage 5): built and tested; model 1 stays the
+      default. The benchmark covers activity only; payoff and dialogue need a
+      run with the AI, which the owner decides.
+- [x] **Learning loop** (Stage 6): decision records, group reports,
+      correlations, suggestions, history with revert.
+- [~] **Explain Performance** (Stage 6): consent preview and request built and
+      tested with the stand-in AI; not tried with the real provider.
+- [x] **Strategy and experiments** (Stage 7).
+- [ ] First-3-second retention (`audienceWatchRatio`): not built.

@@ -477,7 +477,7 @@ export function OptionsForm({
       <div>
         <div className="mb-1.5 flex items-baseline justify-between">
           <label className="text-sm font-medium" htmlFor="min-score">
-            Minimum viral score
+            Minimum Moment Score
           </label>
           <span className="text-sm tabular-nums text-accent">{value.min_score}</span>
         </div>

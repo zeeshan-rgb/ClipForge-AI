@@ -38,6 +38,9 @@ from .analysis.transcript import (
 from .analysis.video_signals import analyse_video
 from .ingest import PLATFORM_LABELS, IngestRefused, source_for
 from .jobs.engine import Pipeline, StageContext, StageDef
+from . import analytics
+from . import hooks as hooks_mod
+from . import learning as learning_mod
 from . import metadata as md
 from . import moment_quality
 from . import qc
@@ -106,9 +109,9 @@ from .music import (
     write_envelope,
 )
 from .schemas import ProjectOptions, normalise_options
-from .moments import Line, clean_weights, detect_moments
+from .moments import SCORE_MODELS, Line, clean_weights, clean_weights_v2, detect_moments, v2_weights_from
 from .moments import select as pick_selected
-from .rights import download_blocker, write_rights_file
+from .rights import download_blocker, publish_status, write_rights_file
 
 
 log = logging.getLogger("clipforge.pipelines")
@@ -424,12 +427,42 @@ def _unworded_speech(transcriber, audio: str, a: float, b: float, rows: list[dic
     return []
 
 
-WEIGHTS_KEY = "score_weights"
+WEIGHTS_KEY = "score_weights"  # model v1: the owner's weights, never rewritten by an upgrade
+WEIGHTS_V2_KEY = "score_weights_v2"  # model v2: made once from the v1 weights by the 0.85 rule, then the owner's
+MODEL_KEY = "score_model"  # which model scores moments; "v1" until the owner switches
 
 
 def load_weights(s: Session) -> dict[str, float]:
     row = s.get(Setting, WEIGHTS_KEY)
     return clean_weights(row.value if row else None)
+
+
+def load_weights_v2(s: Session) -> dict[str, float]:
+    """The v2 weights. The first time, they are made from the saved v1 weights by the approved rule and
+    stored with a record of how; the v1 weights are left exactly as they are."""
+    row = s.get(Setting, WEIGHTS_V2_KEY)
+    if row is not None and isinstance(row.value, dict) and row.value.get("weights"):
+        return clean_weights_v2(row.value["weights"])
+    v1_row = s.get(Setting, WEIGHTS_KEY)
+    weights = v2_weights_from(v1_row.value if v1_row else None)
+    s.add(Setting(key=WEIGHTS_V2_KEY, value={
+        "weights": weights, "made_at": iso(utcnow()),
+        "made_from": dict(v1_row.value) if v1_row and isinstance(v1_row.value, dict) else "defaults",
+        "rule": "each v1 weight x 0.85, plus payoff 0.08, dialogue 0.04, activity 0.03 (approved 2026-12-08)",
+    }))
+    s.flush()
+    return weights
+
+
+def score_model(s: Session) -> str:
+    row = s.get(Setting, MODEL_KEY)
+    value = row.value if row is not None else None
+    return value if value in SCORE_MODELS else "v1"
+
+
+def active_weights(s: Session) -> tuple[str, dict[str, float]]:
+    model = score_model(s)
+    return model, (load_weights_v2(s) if model == "v2" else load_weights(s))
 
 
 def _moments(ctx: StageContext) -> dict:
@@ -439,7 +472,8 @@ def _moments(ctx: StageContext) -> dict:
         options = dict(project.options or {})
         proxy = Path(project.proxy_path) if project.proxy_path else None
         duration = float((project.media or {}).get("duration") or 0)
-        weights = load_weights(s)
+        model, weights = active_weights(s)
+        s.commit()  # the v2 weights, if they were just made
         rows = s.scalars(
             select(TranscriptSegment)
             .where(TranscriptSegment.project_id == ctx.project_id)
@@ -470,7 +504,7 @@ def _moments(ctx: StageContext) -> dict:
     reasoner = make_reasoner(ctx.settings)
     ranked, notes = detect_moments(
         reasoner, ctx.settings,
-        lines=lines, events=events, duration=duration, proxy=proxy, options=options, weights=weights,
+        lines=lines, events=events, duration=duration, proxy=proxy, options=options, weights=weights, model=model,
         work_dir=ctx.settings.project_dir(ctx.project_id) / "sheets",
         report=ctx.report, check=ctx.check, motion=motion, motion_hop=motion_hop, measure=measure,
         cuts=[float(x) for x in video_signals.get("cuts") or []],
@@ -1244,6 +1278,9 @@ def _write_text(ctx: StageContext) -> dict:
         for cid, w in written.items():
             clip = s.get(Clip, cid)
             if clip is not None:
+                chosen = (clip.suggestions or {}).get("chosen_title")
+                if chosen:  # the owner picked this title from "Suggest hooks"
+                    w.title = md.clean_title(chosen, clip.part or 1, clip.parts or 1)
                 clip.meta = {"title": w.title, "description": w.description, "hashtags": w.hashtags,
                              "pinned_comment": w.pinned_comment, "by": w.by, "notes": w.notes,
                              "written_at": iso(utcnow()), "edited": False}
@@ -1252,6 +1289,106 @@ def _write_text(ctx: StageContext) -> dict:
     plain = sum(1 for w in written.values() if w.by == "plain")
     ctx.report(1.0, f"Text written for {len(written)} clip(s)" + (f", {plain} without the AI" if plain else ""))
     return {"written": len(written), "plain": plain}
+
+
+def smart_inputs(s: Session, settings, project: Project) -> tuple[list[Word], Context, DurationSettings]:
+    """The transcript words, the Smart Duration context and the project's length settings, as the cut uses them."""
+    rows = s.scalars(select(TranscriptSegment).where(TranscriptSegment.project_id == project.id)
+                     .order_by(TranscriptSegment.start, TranscriptSegment.id)).all()
+    words = sorted(
+        (Word(float(w["s"]), float(w["e"]), str(w["w"]), line_end=k == len(line) - 1)
+         for r in rows for line in [[w for w in (r.words or []) if w.get("w")]] for k, w in enumerate(line)),
+        key=lambda w: (w.s, w.e),
+    )
+    folder = settings.project_dir(project.id)
+
+    def load(name: str) -> dict:
+        path = folder / name
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+    audio, video = load("audio_signals.json"), load("video_signals.json")
+    context = Context(
+        words=words,
+        silences=[(float(a), float(b)) for a, b in audio.get("silences") or []],
+        cuts=[float(t) for t in video.get("cuts") or []],
+        events=[float(e["t"]) for e in audio.get("events") or []],
+        duration=float((project.media or {}).get("duration") or audio.get("duration") or 0),
+    )
+    st = ProjectOptions(**normalise_options(project.options)).duration_settings()
+    return words, context, st
+
+
+def _suggest_hooks(ctx: StageContext) -> dict:
+    """"Suggest hooks" for the named clips: one AI request for all of them. Only stores suggestions;
+    the owner chooses what to use. Edges are placed by Smart Duration, never taken from the AI as they are."""
+    wanted = [int(i) for i in (ctx.params.get("clip_ids") or [])]
+    with ctx.session() as s:
+        project = s.get(Project, ctx.project_id)
+        rows = [c for c in s.scalars(select(Clip).where(Clip.project_id == ctx.project_id, Clip.id.in_(wanted)))]
+        moments = {m.id: m for m in s.scalars(select(Moment).where(Moment.project_id == ctx.project_id))}
+        words, context, st = smart_inputs(s, ctx.settings, project)
+        language = ((project.analysis or {}).get("transcript") or {}).get("language")
+        clips, peaks = [], {}
+        for c in rows:
+            if c.start is None or c.end is None:
+                continue
+            m = moments.get(c.moment_id)
+            said = " ".join(ln["text"] for ln in (c.captions or {}).get("lines") or []) or " ".join(
+                w.t for w in words if c.start <= w.s <= c.end)
+            clips.append(hooks_mod.HookClip(
+                id=c.id, category=c.category, reason=m.reason if m else None, said=said,
+                duration=float(c.duration or (c.end - c.start)), words=hooks_mod.number_words(words, c.start, c.end),
+                clip_start=c.start, clip_end=c.end))
+            if m is not None:
+                peaks[c.id] = m.peak
+    if not clips:
+        ctx.report(1.0, "No clips to suggest for")
+        return {"suggested": 0}
+    ctx.report(0.1, f"Asking the AI for hooks for {len(clips)} clip(s)")
+    reasoner = make_reasoner(ctx.settings)  # an AIError fails the job: there is nothing to suggest without an AI
+    out = hooks_mod.suggest(reasoner, clips, language, context=context, st=st, peaks=peaks, check=ctx.check)
+    with ctx.session() as s:
+        for cid, sug in out.items():
+            clip = s.get(Clip, cid)
+            if clip is not None:
+                clip.suggestions = {**sug, "made_at": iso(utcnow())}
+        s.commit()
+    ctx.publish_project()
+    ctx.report(1.0, f"Suggestions for {len(out)} clip(s)")
+    return {"suggested": len(out)}
+
+
+def explain_text(s: Session, window: str, metric: str) -> tuple[dict, str]:
+    """What "Explain Performance" sends: built the same way for the preview and for the request."""
+    model, _w = active_weights(s)
+    recs = learning_mod.records(s, None, model)
+    payload = learning_mod.explain_payload(recs, learning_mod.reports(recs, window, metric))
+    return payload, learning_mod.explain_task(payload)
+
+
+def _explain(ctx: StageContext) -> dict:
+    """"Explain Performance": rebuild the text, check it is exactly what the owner agreed to send, ask once
+    and keep the answer. Only reached through the consent check in the API."""
+    p = ctx.params
+    with ctx.session() as s:
+        _payload, text = explain_text(s, p.get("window", "d7"), p.get("metric", "views"))
+    if learning_mod.explain_hash(text) != p.get("hash"):
+        raise RuntimeError("The figures changed after you agreed to send them; nothing was sent.")
+    ctx.report(0.1, "Asking the AI to describe the patterns")
+    reasoner = make_reasoner(ctx.settings)
+    answer = reasoner.ask_json(text, learning_mod.EXPLAIN_SCHEMA, check=ctx.check)
+    with ctx.session() as s:
+        value = {**learning_mod.clean_explanation(answer), "by": getattr(reasoner, "name", "ai"),
+                 "made_at": iso(utcnow()), "hash": p.get("hash"), "window": p.get("window", "d7"),
+                 "metric": p.get("metric", "views"), "sent": text}
+        row = s.get(Setting, learning_mod.EXPLANATION_KEY)
+        if row is None:
+            s.add(Setting(key=learning_mod.EXPLANATION_KEY, value=value))
+        else:
+            row.value = value
+        s.commit()
+    ctx.report(1.0, "Explanation ready")
+    return {"patterns": len(value["patterns"])}
 
 
 YOUTUBE_DEFAULTS_KEY = "youtube_defaults"
@@ -1270,7 +1407,7 @@ def _upload(ctx: StageContext) -> dict:
     override = bool(ctx.params.get("override"))
     with ctx.session() as s:
         project = s.get(Project, ctx.project_id)
-        rights = project.rights_status
+        rights = publish_status(project)  # expired, invalid, pending or refused permission blocks the upload
         defaults = youtube_defaults(s)
     http = yt.make_http()
     done = 0
@@ -1675,6 +1812,11 @@ PIPELINES: dict[str, Pipeline] = {
     # upload approved, rendered Shorts to the owner's channel as private videos
     "upload": Pipeline(stages=[StageDef("upload", "Upload to YouTube as private", _upload, max_attempts=3)],
                        on_finish=_ingest_finished, on_retry=_ingest_retried),
+    # "Suggest hooks": one AI request for the named clips; stores suggestions only
+    # (it leaves the project's status alone: a failed suggestion changes nothing about the project)
+    "hooks": Pipeline(stages=[StageDef("hooks", "Suggest hooks, titles and story", _suggest_hooks, max_attempts=1)]),
+    "explain": Pipeline(stages=[StageDef("explain", "Explain performance (sent with your consent)", _explain,
+                                         max_attempts=1)]),
     "text": Pipeline(stages=[StageDef("text", "Write titles and descriptions", _write_text)],
                          on_finish=_ingest_finished, on_retry=_ingest_retried),
     "ingest_url": Pipeline(
@@ -1688,6 +1830,12 @@ PIPELINES: dict[str, Pipeline] = {
         on_finish=_ingest_finished,
         on_retry=_ingest_retried,
     ),
+    # the owner's own YouTube Analytics figures, fetched only when the owner asks (Phase 12)
+    "analytics": Pipeline(stages=[StageDef("analytics_videos", "Read figures for uploaded Shorts",
+                                           analytics.stage_videos, max_attempts=2),
+                                  StageDef("analytics_channel", "Read channel figures",
+                                           analytics.stage_channel, max_attempts=2)],
+                          on_finish=analytics.job_finished),
     "selftest": Pipeline(
         stages=[
             StageDef("tools", "Check FFmpeg", _check_tools, max_attempts=1),

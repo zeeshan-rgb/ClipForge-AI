@@ -17,8 +17,8 @@ from ..models import Clip, Job, Moment, Project, Streamer, Track, TranscriptSegm
 from ..exports import blocker as export_blocker
 from ..exports import export_clip, export_folder
 from ..metadata import clean_hashtags
-from ..moments import score_parts
-from ..pipelines import default_link_title, plan_project_music, reselect, reset_analysis, track_info
+from ..moments import parts_for
+from ..pipelines import default_link_title, plan_project_music, reselect, reset_analysis, score_model, track_info
 from .. import outreach
 from ..rights import download_blocker, write_rights_file
 from ..captions import CaptionStyle
@@ -100,6 +100,8 @@ def create_project(body: ProjectCreate, ctx: AppContext = Depends(get_ctx)) -> d
         creator=_clean(body.creator),
         rights_status=body.rights_status,
         rights_note=_clean(body.rights_note),
+        rights_expires=body.rights_expires.isoformat() if body.rights_expires else None,
+        rights_restrictions=_clean(body.rights_restrictions),
         options=body.options.model_dump(),
     )
     # Permission recorded on the Permissions page: chosen by the owner, or plain from the link itself.
@@ -113,7 +115,8 @@ def create_project(body: ProjectCreate, ctx: AppContext = Depends(get_ctx)) -> d
             streamer = outreach.approved_for_link(s, body.url or "")
         if streamer is not None:
             common.update(creator=streamer.name or streamer.handle, rights_status="creator_permission",
-                          rights_note=outreach.evidence_note(streamer), permission_id=streamer.id)
+                          rights_note=outreach.evidence_note(streamer), permission_id=streamer.id,
+                          rights_restrictions=common["rights_restrictions"] or streamer.conditions)
 
     if body.source == "local":
         path = _video_path(body.path)
@@ -178,6 +181,8 @@ def update_rights(project_id: int, body: RightsUpdate, ctx: AppContext = Depends
         project.rights_status = body.rights_status
         project.creator = _clean(body.creator)
         project.rights_note = _clean(body.rights_note)
+        project.rights_expires = body.rights_expires.isoformat() if body.rights_expires else None
+        project.rights_restrictions = _clean(body.rights_restrictions)
 
         waiting_link = project.source_kind != "local" and not project.source_path
         if waiting_link and not _busy(s, project_id):
@@ -327,7 +332,7 @@ def analyze(project_id: int, ctx: AppContext = Depends(get_ctx)) -> dict:
     return data
 
 
-def moment_to_dict(m: Moment) -> dict:
+def moment_to_dict(m: Moment, model: str = "v1") -> dict:
     return {
         "id": m.id,
         "rank": m.rank,
@@ -338,7 +343,8 @@ def moment_to_dict(m: Moment) -> dict:
         "score": m.score,
         "subscores": m.subscores or {},
         # every score the moment has (AI and measured), with context blended from the AI and the transcript
-        "parts": score_parts(m.subscores or {}, m.measured),
+        "parts": parts_for(model, m.subscores or {}, m.measured, m.flags),
+        "score_model": model,
         "measured": m.measured or {},
         "flags": m.flags or {},
         "reason": m.reason,
@@ -358,7 +364,8 @@ def get_moments(project_id: int, ctx: AppContext = Depends(get_ctx)) -> list[dic
         rows = s.scalars(
             select(Moment).where(Moment.project_id == project_id).order_by(Moment.rank, Moment.id)
         ).all()
-        return [moment_to_dict(m) for m in rows]
+        model = score_model(s)
+        return [moment_to_dict(m, model) for m in rows]
 
 
 @router.post("/{project_id}/detect")
@@ -442,6 +449,7 @@ def clip_to_dict(c: Clip) -> dict:
         "meta": c.meta,
         "story": c.story,
         "title_overlay": c.title_overlay,
+        "suggestions": c.suggestions,
         "exported": c.exported,
         "youtube": {k: v for k, v in (c.youtube or {}).items() if k != "session"} or None,
         "export_blocker": export_blocker(c) if c.final else None,

@@ -52,6 +52,16 @@ export const RIGHTS: Record<RightsStatus, { label: string; help: string; tone: T
     help: 'The creator allows clipping: a published clip policy, a clipping programme, or a message from them.',
     tone: 'good',
   },
+  pending: {
+    label: 'Permission pending',
+    help: 'You asked and are waiting for an answer. Nothing is downloaded or published until they say yes.',
+    tone: 'warn',
+  },
+  not_authorized: {
+    label: 'Not authorised',
+    help: 'The creator refused or withdrew permission. Nothing from this video is downloaded or published.',
+    tone: 'bad',
+  },
   unverified: {
     label: 'Not confirmed',
     help: 'You can analyse and export with a warning, but ClipForge will not publish these clips.',
@@ -98,6 +108,9 @@ export const SCORE_LABEL: Record<string, string> = {
   standalone: 'Stands alone',
   audio_quality: 'Sound quality',
   visual_quality: 'Picture quality',
+  payoff: 'Payoff',
+  dialogue: 'Dialogue',
+  activity: 'Activity',
 }
 
 export const SCORE_SOURCE_LABEL: Record<string, string> = {

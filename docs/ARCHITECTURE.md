@@ -662,6 +662,55 @@ previous files of the same clip.
 `title_overlay` (the opening title, 2026-12-06). API keys are stored in a local `.env`
 file outside git, never in the database or the repo.
 
+Phase 12 (Stage 2) adds `video_stats` (one row per uploaded Short per day:
+figures and, for each, its source: actual, estimated or unavailable) and
+`channel_stats` (`kind` "day" for the daily series, "totals" for a snapshot).
+Neither has a foreign key, so removing a clip never removes its figures, and
+neither is read by moment detection, scoring or the AI.
+
+**Upgrading a database.** `make_engine` first asks `pending_changes` (read
+only) whether the code has tables or columns the database lacks. If it has,
+`backup_database` copies the database into `backups/` beside it with SQLite's
+backup API (so changes still in the WAL file are included). It then checks
+the copy's row counts and integrity, and only then are the tables and nullable
+columns added. If the backup fails, the app does not start. A new database
+needs no backup.
+
+**Analytics and outreach (Phase 12).** Analytics has its own token
+(`data/analytics/token.json`, scope `yt-analytics.readonly`) beside the
+YouTube and Gmail ones, and is fetched only by the `analytics` job, which runs
+only when the owner asks. Each stage checks again that collection is on, both
+before the fetch and before storing. The outreach worker's background round
+looks up contacts, reads replies and closes stale requests; it never sends.
+`gmail.send` is reached only from the owner's Send now and Send follow-up
+requests.
+
+**As built, Phase 12 Stages 3–7.**
+- `performance.py` reads only stored figures (no Google call) for the
+  Performance page and the daily view; `monetization.py` keeps the YPP
+  thresholds as a setting with source links.
+- `rights.publish_status` is the one place that decides whether a project's
+  Shorts may be published (own; licensed or creator permission with creator
+  and evidence and not past its end date). `youtube.publish_blocker`, the
+  upload stage, scheduling and export all use it; the download gate is
+  unchanged.
+- `hooks.py` with the `hooks` job: one AI request, answers stored on the clip
+  (`clips.suggestions`, nullable JSON). Suggested edges become a moment span
+  placed by Smart Duration; using them changes the moment, and the next Cut
+  re-cuts without the AI.
+- Score models: `moments.moment_score(model, …)`. Model 1 is unchanged; model 2
+  adds payoff and dialogue (AI) and activity (`moment_quality.activity_score`,
+  from the stored motion curve). Settings `score_model` and `score_weights_v2`
+  (made once from `score_weights` × 0.85 plus the new weights, with a record
+  of what it was made from). `score_weights` is never rewritten by this.
+  Switching re-scores stored moments from their kept parts.
+- `learning.py` (pure functions over stored rows) and `/api/learning`: decision
+  records, group reports, correlations, suggestions, strategy and experiments.
+  Settings `learning_history`, `learning_explanation` and `experiments`. A
+  suggestion is applied only through `POST /api/learning/apply`, which works it
+  out again from the current figures. The `explain` job rebuilds the text and
+  refuses unless its hash matches the one the owner consented to.
+
 ## 12. Frontend
 
 React + TypeScript + Tailwind, six pages: Dashboard, New Project, AI Analysis

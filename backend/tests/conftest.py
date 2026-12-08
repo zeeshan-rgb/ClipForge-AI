@@ -175,6 +175,24 @@ class FakeReasoner:
                               {"role": "outro", "text": "Follow for tomorrow's peak moment"}],
                     "cards": [{"text": "Moments earlier", "when": "start"}],
                     "stickers": [{"id": "no_way", "when": "at_payoff"}, {"id": "made_up", "when": "at_payoff"}]}
+        if "patterns" in schema.get("properties", {}):  # Explain Performance
+            self.explain_tasks = getattr(self, "explain_tasks", []) + [task]
+            return {"patterns": [{"text": "Split-screen Shorts have had more views. See https://spam.test",
+                                  "based_on": "median 900 against 100, n = 6 against 6"}],
+                    "caveats": ["Twelve Shorts is a small sample."]}
+        if "suggestions" in schema.get("properties", {}):  # Suggest hooks
+            self.hook_tasks = getattr(self, "hook_tasks", []) + [task]
+            ids = [int(n) for n in re.findall(r"^Clip (\d+):", task, flags=re.M)]
+            if getattr(self, "hook_answer", None):
+                return self.hook_answer(ids, task)
+            return {"suggestions": [
+                {"id": i, "hooks": ["Chat was not ready for this", "One hello, huge reaction", "Wait for chat"],
+                 "titles": ["Chat gets a warm hello", "YOU WON'T BELIEVE THIS HELLO!!!", "Hello see https://x.test"],
+                 "captions": [{"name": "Word by word", "how": "One word at a time, key word in yellow."},
+                              {"name": "Sentences", "how": "Whole sentences, two lines."}],
+                 "summary": "The streamer greets chat. More at https://spam.test", "ending": "End on the wave.",
+                 "why_watch": "To see how chat reacts.", "start_word": None, "end_word": None}
+                for i in ids]}
         if "clips" in schema.get("properties", {}):  # titles and descriptions
             self.meta_tasks.append(task)
             if self.fail_meta:
@@ -319,6 +337,9 @@ def no_real_google(monkeypatch):
     from clipforge import gmail, outreach
 
     monkeypatch.setattr(gmail, "make_http", refuse)
+    from clipforge import analytics
+
+    monkeypatch.setattr(analytics, "make_http", refuse)
     monkeypatch.setattr(outreach, "make_web", refuse)
     monkeypatch.setattr(outreach, "ytdlp_info", lambda *_a, **_k: refuse())
 

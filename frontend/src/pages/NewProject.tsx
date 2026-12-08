@@ -94,6 +94,8 @@ export default function NewProject() {
       creator: rights.status === 'own' ? undefined : rights.creator.trim() || undefined,
       rights_status: rights.status,
       rights_note: rights.status === 'own' ? undefined : rights.note.trim() || undefined,
+      rights_expires: rights.status === 'own' ? null : rights.expires || null,
+      rights_restrictions: rights.status === 'own' ? undefined : rights.restrictions?.trim() || undefined,
       options,
       permission_id: permissionId ?? undefined,
     })

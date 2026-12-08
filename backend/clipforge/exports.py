@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import Clip, Project, iso, utcnow
-from .rights import PUBLISHABLE, rights_record
+from .rights import PUBLISHABLE, publish_status, rights_record
 
 
 def safe_name(text: str, limit: int = 60) -> str:
@@ -86,7 +86,7 @@ def export_clip(exports_dir: Path, project: Project, clip: Clip, override: bool 
     _copy(Path(final["file"]), video)
 
     rights = rights_record(project)
-    may_publish = project.rights_status in PUBLISHABLE
+    may_publish = publish_status(project) in PUBLISHABLE
     qc = final.get("qc") or {}
     record = {
         "title": meta["title"], "description": meta["description"], "hashtags": meta.get("hashtags") or [],

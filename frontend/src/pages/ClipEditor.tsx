@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api, LAYOUT_LABEL, type CaptionStyle, type Clip, type Layout, type Project } from '../api'
 import { CaptionStyleForm } from '../components/CaptionStyleForm'
 import { QualityList, ScoreBadge } from '../components/Quality'
+import { HooksPanel } from '../components/HooksPanel'
 import { StoryPanel } from '../components/StoryPanel'
 import { TitlePanel } from '../components/TitlePanel'
 import { CATEGORY_LABEL, duration as clock } from '../format'
@@ -426,6 +427,7 @@ function Editor({ project, clips, clipId }: { project: Project; clips: Clip[]; c
       </div>
 
       <div className="space-y-4">
+        <HooksPanel project={project} clip={clip} busy={busy} />
         <TitlePanel project={project} clip={clip} busy={busy} />
         <Section title="Caption style for this project">
           <p className="mb-5 text-sm text-soft">

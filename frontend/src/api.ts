@@ -34,7 +34,9 @@ export interface Media {
   size_bytes: number | null
 }
 
-export type RightsStatus = 'own' | 'licensed' | 'creator_permission' | 'unverified'
+export type RightsStatus = 'own' | 'licensed' | 'creator_permission' | 'pending' | 'not_authorized' | 'unverified'
+/** What publishing goes by: the recorded status, or `invalid` / `expired` worked out from it. */
+export type PublishStatus = RightsStatus | 'invalid' | 'expired'
 export type SourceKind = 'local' | 'youtube' | 'twitch' | 'kick'
 export type ProjectStatus = 'created' | 'processing' | 'ready' | 'needs_rights' | 'failed'
 
@@ -130,6 +132,103 @@ export interface Weights {
   meaning: Record<string, string>
   source: Record<string, 'ai' | 'measured' | 'ai+measured'>
   note: string
+  model: 'v1' | 'v2'
+  models: string[]
+  v2: {
+    weights: Record<string, number>
+    defaults: Record<string, number>
+    made_from: Record<string, number> | null
+    made_at: string | null
+    rule: string | null
+  }
+}
+
+export type LearningWindow = 'd7' | 'd28'
+export type LearningMetric = 'views' | 'averageViewPercentage'
+export interface LearningGroup {
+  value: string
+  n: number
+  median: number | null
+  min: number | null
+  max: number | null
+  rest: { n: number; median: number | null }
+  enough: boolean
+  needs: string | null
+  finding?: string
+  ratio?: number | null
+}
+export interface LearningReport {
+  dimension: string
+  label: string
+  with_figures: number
+  groups: LearningGroup[]
+  findings: string[]
+}
+export interface LearningSuggestion {
+  id: string
+  kind: 'weight' | 'default'
+  model?: string
+  key: string
+  change: string
+  before: unknown
+  after: unknown
+  evidence: { text: string; n: number }
+}
+export interface LearningHistory {
+  n: number
+  at: string
+  action: 'applied' | 'reverted'
+  reverts?: number
+  change: string
+  evidence: { text: string; n: number }
+}
+export interface Experiment {
+  id: number
+  name: string
+  dimension: string
+  a: string
+  b: string
+  note: string
+  status: 'running' | 'ended'
+  started_at: string
+  ends_at: string
+  ended_at?: string
+  days: number
+  result: {
+    arms: Record<'a' | 'b', { value: string; made: number; n: number; median: number | null }>
+    shorts: number
+    conclusion: string
+  }
+}
+export interface Learning {
+  window: LearningWindow
+  metric: LearningMetric
+  published: number
+  with_figures: number
+  thresholds: { insight: number; suggest: number; correlation: number }
+  groups: LearningReport[]
+  correlations: { part: string; n: number; rho: number | null; enough: boolean; needs: string | null }[]
+  caution: string
+  suggestions: LearningSuggestion[]
+  history: LearningHistory[]
+  strategy: { action: string; label: string; value: string; n: number; rest_n: number; text: string; evidence: string }[]
+  experiments: Experiment[]
+  active_experiment: number | null
+  explanation: {
+    patterns: { text: string; based_on: string }[]
+    caveats: string[]
+    by: string
+    made_at: string
+    sent: string
+  } | null
+  dimensions: Record<string, string>
+}
+export interface ExplainPreview {
+  payload: unknown
+  text: string
+  hash: string
+  shorts: number
+  not_sent: string
 }
 
 export interface Signals {
@@ -163,6 +262,8 @@ export interface RightsRecord {
   rights_status: RightsStatus
   creator?: string
   rights_note?: string
+  rights_expires?: string | null
+  rights_restrictions?: string
 }
 
 export interface ProjectOptions {
@@ -530,6 +631,33 @@ export interface Clip {
   status: 'cut' | 'rendered' | 'exported'
   review: 'pending' | 'approved' | 'rejected'
   overridden: boolean
+  suggestions?: ClipSuggestions | null
+}
+
+export interface ClipSuggestions {
+  hooks: string[]
+  titles: string[]
+  refused_titles: { text: string; problems: string[] }[]
+  captions: { name: string; how: string }[]
+  summary: string
+  ending: string
+  why_watch: string
+  edges: {
+    usable: boolean
+    why: string | null
+    core_start?: number
+    core_end?: number
+    start?: number
+    end?: number
+    duration?: number
+    before?: { start: number; end: number }
+  } | null
+  by: string
+  edited: boolean
+  made_at?: string
+  chosen_title?: string
+  chosen_hook?: string
+  edges_used?: boolean
 }
 
 export interface Project {
@@ -541,6 +669,9 @@ export interface Project {
   creator: string | null
   rights_status: RightsStatus
   rights_note: string | null
+  rights_expires: string | null
+  rights_restrictions: string | null
+  publish_status: PublishStatus
   options: ProjectOptions
   media: Media | null
   source_meta: SourceMeta | null
@@ -592,6 +723,8 @@ export interface NewProject {
   creator?: string
   rights_status: RightsStatus
   rights_note?: string
+  rights_expires?: string | null
+  rights_restrictions?: string
   options: ProjectOptions
   permission_id?: number
 }
@@ -617,6 +750,7 @@ export interface Streamer {
   body: string | null
   sent_at: string | null
   followup_at: string | null
+  followup_due: boolean  // a follow-up is ready; it goes only when the owner presses Send follow-up
   reply: { from: string; date: string; snippet: string; text: string } | null
   evidence: string | null
   conditions: string | null
@@ -625,7 +759,6 @@ export interface Streamer {
 }
 
 export interface OutreachSettings {
-  auto_send: boolean
   daily_limit: number
   spacing_minutes: number
   followup_days: number
@@ -717,6 +850,125 @@ export class ApiError extends Error {
     super(message)
     this.status = status
   }
+}
+
+
+// ---- Phase 12: analytics and performance -------------------------------------------------------
+
+export type FigureSource = 'actual' | 'estimated' | 'unavailable'
+
+export interface Figure {
+  value: number | null
+  source: FigureSource
+  n?: number
+  of?: number
+  note?: string
+}
+
+export interface AnalyticsState {
+  enabled: boolean
+  connected: boolean
+  state: { last_fetch?: string; last_error?: string | null; last_error_at?: string }
+}
+
+export interface DayFigures {
+  day: string
+  metrics: Record<string, number | null>
+  sources: Record<string, FigureSource>
+}
+
+export interface PerformanceShort {
+  clip_id: number
+  project_id: number
+  project: string
+  title: string
+  video_id: string
+  url: string | null
+  category: string | null
+  score: number | null
+  status: string
+  public_since: string | null
+  age_days: number | null
+  too_new: boolean
+  fetched: string | null
+  metrics: Record<string, number | null>
+  sources: Record<string, FigureSource>
+  views_per_day: Figure
+}
+
+export interface Performance {
+  analytics: AnalyticsState
+  counts: { generated: number; approved: number; uploaded: number; scheduled: number; public: number }
+  cards: Record<string, Figure>
+  shorts: PerformanceShort[]
+  best: PerformanceShort[]
+  worst: PerformanceShort[]
+  ranked: number
+  series: DayFigures[]
+  totals: DayFigures | null
+  too_new_days: number
+  has_data: boolean
+}
+
+export interface ThresholdProgress {
+  label: string
+  target: number
+  days: number
+  current: number | null
+  source: FigureSource
+  percent: number | null
+  remaining: number | null
+  needed_per_day?: number
+  per_day_now?: number | null
+  met?: boolean
+}
+
+export interface MonetizationProgram {
+  id: string
+  group: 'entry' | 'ongoing'
+  name: string
+  from: string | null
+  until: string | null
+  source: string
+  note: string | null
+  applies: 'current' | 'upcoming' | 'ended'
+  subscribers?: ThresholdProgress
+  uploads?: ThresholdProgress
+  paths: ThresholdProgress[]
+}
+
+export interface Monetization {
+  as_of: string | null
+  last_checked: string
+  check_again: boolean
+  stale_days: number
+  sources: string[]
+  programs: MonetizationProgram[]
+  disclaimer: string
+}
+
+export interface DailyClip {
+  clip_id: number
+  project_id: number
+  project: string
+  score: number | null
+  category: string | null
+  title: string | null
+  duration: number | null
+  quality?: number | null
+}
+
+export interface Daily {
+  date: string
+  target: { per_day: number; today: number; note: string }
+  candidates: { moment_id: number; project_id: number; project: string; score: number; category: string;
+    start: number; end: number; reason: string; excerpt: string }[]
+  review: DailyClip[]
+  review_total: number
+  ready: DailyClip[]
+  ready_total: number
+  scheduled: { clip_id: number; project_id: number; project: string; title: string | null; publish_at: string }[]
+  recent: PerformanceShort[]
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -883,8 +1135,10 @@ export const api = {
   updateCaptions: (projectId: number, style: CaptionStyle) =>
     request<Project>(`/api/projects/${projectId}/captions`, { method: 'PATCH', body: JSON.stringify(style) }),
   weights: () => request<Weights>('/api/settings/weights'),
-  saveWeights: (w: Record<string, number>) =>
-    request<Weights>('/api/settings/weights', { method: 'PUT', body: JSON.stringify(w) }),
+  saveWeights: (w: Record<string, number>, model: 'v1' | 'v2' = 'v1') =>
+    request<Weights>(`/api/settings/weights?model=${model}`, { method: 'PUT', body: JSON.stringify(w) }),
+  setScoreModel: (model: 'v1' | 'v2') =>
+    request<Weights>('/api/settings/score-model', { method: 'PUT', body: JSON.stringify({ model }) }),
   jobs: (projectId?: number) =>
     request<Job[]>(projectId === undefined ? '/api/jobs' : `/api/jobs?project_id=${projectId}`),
   selfTest: (stageSeconds: number) => post<Job>('/api/jobs/selftest', { stage_seconds: stageSeconds }),
@@ -906,6 +1160,38 @@ export const api = {
     request<Streamer>(`/api/streamers/${id}`, { method: 'PATCH', body: JSON.stringify(s) }),
   sendStreamer: (id: number) => post<Streamer>(`/api/streamers/${id}/send`),
   checkStreamer: (id: number) => post<Streamer>(`/api/streamers/${id}/check`),
+  followupStreamer: (id: number) => post<Streamer>(`/api/streamers/${id}/followup`),
+  performance: () => request<Performance>('/api/analytics/performance'),
+  learning: (window: LearningWindow, metric: LearningMetric) =>
+    request<Learning>(`/api/learning?window=${window}&metric=${metric}`),
+  applyLearning: (id: string, window: LearningWindow, metric: LearningMetric) =>
+    post<{ applied: LearningHistory }>('/api/learning/apply', { id, window, metric }),
+  revertLearning: (n: number) => post<{ reverted: LearningHistory }>(`/api/learning/history/${n}/revert`),
+  explainPreview: (window: LearningWindow, metric: LearningMetric) =>
+    request<ExplainPreview>(`/api/learning/explain/preview?window=${window}&metric=${metric}`),
+  explain: (hash: string, window: LearningWindow, metric: LearningMetric) =>
+    post<Job>('/api/learning/explain', { consent: true, hash, window, metric }),
+  deleteExplanation: () => request<{ deleted: boolean }>('/api/learning/explain', { method: 'DELETE' }),
+  startExperiment: (e: { name: string; dimension: string; a: string; b: string; days: number; note: string }) =>
+    post<Experiment>('/api/learning/experiments', e),
+  endExperiment: (id: number) => post<Experiment>(`/api/learning/experiments/${id}/end`),
+  suggestHooks: (projectId: number, clipIds: number[]) =>
+    post<Job>(`/api/projects/${projectId}/suggest-hooks`, { clip_ids: clipIds }),
+  editSuggestions: (projectId: number, clipId: number, edit: Partial<Pick<ClipSuggestions, 'hooks' | 'titles' | 'summary' | 'ending' | 'why_watch'>>) =>
+    request<Clip>(`/api/projects/${projectId}/clips/${clipId}/suggestions`, { method: 'PATCH', body: JSON.stringify(edit) }),
+  useSuggestion: (projectId: number, clipId: number, kind: 'title' | 'hook' | 'edges' | 'edges_undo', text?: string) =>
+    post<Clip & { note: string | null }>(`/api/projects/${projectId}/clips/${clipId}/suggestions/use`, { kind, text }),
+  monetization: () => request<Monetization>('/api/analytics/monetization'),
+  daily: () => request<Daily>('/api/analytics/daily'),
+  setDailyTarget: (per_day: number) =>
+    request<Daily>('/api/analytics/daily/target', { method: 'PUT', body: JSON.stringify({ per_day }) }),
+  analyticsCollection: (enabled: boolean) =>
+    request<AnalyticsState>('/api/analytics/collection', { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  analyticsConnect: () => post<{ url: string }>('/api/analytics/connect'),
+  analyticsDisconnect: () => post<AnalyticsState>('/api/analytics/disconnect'),
+  analyticsFetch: (refresh: boolean) =>
+    post<{ cached: boolean; job_id: number | null }>('/api/analytics/fetch', { refresh }),
+  analyticsDeleteAll: () => request<AnalyticsState>('/api/analytics', { method: 'DELETE' }),
   lookupStreamer: (id: number) => post<Streamer>(`/api/streamers/${id}/lookup`),
   approveStreamer: (id: number, evidence: string, conditions: string) =>
     post<Streamer>(`/api/streamers/${id}/approve`, { evidence, conditions }),

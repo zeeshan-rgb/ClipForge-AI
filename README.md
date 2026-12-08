@@ -272,10 +272,12 @@ part of the gameplay itself, so choose the position there.
 
 Paste a streamer's YouTube, Twitch or Kick channel link. ClipForge reads their
 public profile and any link-in-bio page for a contact address, writes a
-personal request from your template, and sends it from your Gmail: by default
-at most 5 a day, 20 minutes apart, with one follow-up after 7 days and the
-request closed as "no reply" a fortnight later. Replies are noticed
-automatically and kept in `data/permissions`. Silence is never permission;
+personal request from your template, and sends it from your Gmail **only when
+you press Send now** (at most 5 a day by default). Nothing is ever sent in the
+background. After 7 days without a reply the request shows "Send follow-up";
+the follow-up goes only when you press it. A request with no reply is closed
+as "no reply" a fortnight later. Replies are noticed automatically and kept in
+`data/permissions`. Silence is never permission;
 only your "They said yes" click is, and then new projects from that streamer
 get "creator permission" with the record, after a check that each video really
 is theirs. A "no" withdraws it and that address is never written to again.
@@ -285,6 +287,46 @@ that project, then Connect Gmail on the Permissions page. Twitch profile text
 needs `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` in `.env`. YouTube hides
 many business emails behind a CAPTCHA ("View email address"), which ClipForge
 does not get past: paste those in by hand.
+
+## YouTube Analytics and Performance (Phase 12)
+
+ClipForge can read your channel's YouTube Analytics for the Shorts it
+uploaded: views, engaged views, watch time, average view duration and
+percentage, likes, comments, shares and subscribers gained or lost. It also
+reads a 90-day daily series and channel totals. Collection is **off by
+default** and needs its own sign-in (`yt-analytics.readonly`, read only),
+separate from the YouTube upload and Gmail connections. Turn on the YouTube
+Analytics API in the same Google Cloud project.
+
+Figures are fetched only when you ask, at most once a day unless you press
+Refresh, and stored with their source: actual, estimated (for example the
+subscriber total, which YouTube rounds) or unavailable. A missing figure is
+never shown as zero. "Viewed vs swiped away" is not in the API and is always
+shown as unavailable. "Delete all" removes every stored figure; nothing is
+sent to an AI unless you ask for "Explain performance" and agree to the exact
+text shown.
+
+The **Performance** page shows the figures, trends, best and worst Shorts and
+progress towards the YouTube Partner Programme thresholds (with links to
+YouTube's own pages; reaching a number does not mean acceptance). Below them,
+"What the figures show" compares groups of Shorts (from 5 each), suggests a
+weight or default change (from 10 each) that you apply or ignore, keeps a
+history you can revert, and records one experiment at a time. Every finding
+is worded as correlation, not cause.
+
+The **Dashboard** has a "Today" panel: best unused moments, clips to review,
+Shorts ready to upload, what is scheduled and recent results, with a daily
+target you set. The **Clip editor** has "Suggest hooks": opening lines, titles,
+caption ideas and better edges from one AI request, used only when you choose.
+**Settings** lets you choose score model 1 (the original) or model 2 (adds
+payoff, dialogue and on-screen activity) and edit each model's weights;
+switching re-scores without the AI and can always be switched back.
+
+Rights can now also be "permission pending" or "not authorised", with an
+optional end date and conditions; ClipForge refuses to publish in those cases.
+
+Before the app changes the database's tables (as it does once for these
+figures), it saves a checked copy in `data/backups/`.
 
 ## Set up on macOS
 

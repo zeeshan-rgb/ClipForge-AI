@@ -36,7 +36,7 @@ from typing import Any, Callable
 
 import httpx
 
-from .rights import PUBLISHABLE
+from .rights import PUBLISH_REFUSAL, PUBLISHABLE, publish_refusal
 
 SCOPES = ["https://www.googleapis.com/auth/youtube"]  # upload, and change a video's privacy afterwards
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -234,8 +234,7 @@ def revoke(settings, http: httpx.Client) -> None:
 # ---- what may be published ---------------------------------------------------------------------
 
 
-RIGHTS_REFUSAL = ("Refused: the rights to this video are not confirmed. Record that you own it, or the creator's "
-                  "permission with its evidence, before anything is uploaded.")
+RIGHTS_REFUSAL = PUBLISH_REFUSAL["unverified"]
 
 
 def publish_blocker(rights_status: str, clip, override: bool = False, defaults: dict | None = None) -> str | None:
@@ -243,8 +242,9 @@ def publish_blocker(rights_status: str, clip, override: bool = False, defaults: 
 
     Checked in the API and again in the upload stage, right before any request is sent.
     """
-    if rights_status not in PUBLISHABLE:
-        return RIGHTS_REFUSAL
+    why = publish_refusal(rights_status)  # the effective status: see rights.publish_status
+    if why:
+        return why
     checklist = shorts_checklist(rights_status, clip, connected=True, channel=None, defaults=defaults or {})
     return checklist_blocker(checklist, override)
 
@@ -260,12 +260,17 @@ HASHTAGS_IGNORED_OVER = 60  # with more hashtags than this, YouTube ignores all 
 TRUE_PEAK_MAX = -1.0
 
 
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def _item(name: str, label: str, status: str, detail: str, overridable: bool = False) -> dict[str, Any]:
     return {"name": name, "label": label, "status": status, "detail": detail, "overridable": overridable}
 
 
 def shorts_checklist(
     rights_status: str, clip, *, connected: bool, channel: str | None, defaults: dict[str, Any],
+    rights_info: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Everything that must be true before a Short goes to YouTube, each with its reason.
 
@@ -279,13 +284,18 @@ def shorts_checklist(
     title = (meta.get("title") or "").strip()
     description = meta.get("description") or ""
 
+    info = rights_info or {}
     if rights_status in PUBLISHABLE:
+        until = f" Valid until {info['expires']}." if info.get("expires") and rights_status != "own" else ""
         add(_item("rights", "Rights to the source video", "ok",
                   {"own": "Your own video.", "licensed": "Licensed.",
-                   "creator_permission": "The creator gave permission."}[rights_status]))
+                   "creator_permission": "The creator gave permission."}[rights_status] + until))
+        if info.get("restrictions") and rights_status != "own":
+            add(_item("conditions", "Conditions of the permission", "warn",
+                      f"Check this Short keeps to them: {info['restrictions']}"))
     else:
         add(_item("rights", "Rights to the source video", "fail",
-                  "Not confirmed. Record that you own it, or the creator's permission with its evidence."))
+                  _sentence(publish_refusal(rights_status).removeprefix("Refused: "))))
     add(_item("approved", "Approved by you", "ok" if clip.review == "approved" else "fail",
               "Approved." if clip.review == "approved" else "Approve the clip first."))
 

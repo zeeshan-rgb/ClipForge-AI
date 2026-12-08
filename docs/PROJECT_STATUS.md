@@ -1,6 +1,6 @@
 # ClipForge AI — Project status
 
-Updated 2026-12-08 (Watch benchmark fixes); phases as of Phase 9. Detail for each phase is in
+Updated 2026-12-08 (Phase 12 Stages 2–7 built: Performance page, monetization tracker, rights states, Suggest hooks, score model 2, learning loop); phases as of Phase 9. Detail for each phase is in
 [ROADMAP.md](ROADMAP.md); feature items are in [TASKS.md](TASKS.md).
 
 ## Where it stands
@@ -32,6 +32,41 @@ channel has not been tried yet: it needs the owner's Google Cloud client.
 | 8 | Vertical framing and rendering | Done (facecam tested on a composite, not a real stream) |
 | 9 | Quality checks, titles and descriptions, export | Done |
 | 10 | YouTube publishing | Built; refusal gate passed; private upload not done (owner chose to skip it; optional) |
+
+## Phase 12 — Performance Intelligence (plan: [PHASE12_PLAN.md](PHASE12_PLAN.md))
+
+Stage 1 (audit, plan, scoring formula) approved 2026-12-08. Stage 2 built
+2026-12-08 and waiting for the owner's review:
+- outreach sends only when the owner presses Send now or Send follow-up (the
+  `auto_send` point raised below is settled this way);
+- the YouTube Analytics foundation (`analytics.py`): separate read-only
+  consent, off by default, on request at most once a day, figures tagged
+  actual, estimated or unavailable, delete-all. API only; not yet tried on the
+  real channel;
+- a checked backup (WAL included) before any database schema change.
+600 tests passed at Stage 2.
+
+Stages 3–7 built 2026-12-08 (details and test counts in PHASE12_PLAN.md section 9):
+- **Performance page**: cards, trends, best and worst, every Short, the
+  monetization tracker (YPP entry and the 2027 Shorts rules, with sources and
+  "reaching a number is not acceptance"). Every figure is labelled actual,
+  estimated or unavailable.
+- **Rights**: permission pending, not authorised, valid-until date and
+  conditions; publishing refused for each in one place (`rights.publish_status`).
+- **Today** on the Dashboard: candidates, review, ready, scheduled, recent; a
+  daily target, never a quota.
+- **Suggest hooks** in the Clip editor (one AI request per press, nothing
+  applied until chosen).
+- **Score model 2** (payoff, dialogue, activity) beside model 1. Model 1 stays
+  in use until the owner switches in Settings; switching back restores every
+  score. Benchmark: [PHASE12_BENCHMARK.md](PHASE12_BENCHMARK.md) (activity only;
+  payoff and dialogue need a "Pick moments again" with the AI, not run).
+- **Learning loop** on the Performance page: groups (5+), suggestions (10+)
+  applied only by the owner with a history and revert, Explain Performance with
+  consent, strategy, one experiment at a time.
+
+Open: the owner's real analytics sign-in and first fetch; the AI benchmark of
+model 2; first-3-second retention (not built). Full suite: 655 passed (17 min, 2026-12-08).
 
 ## 2026-11-18 (macOS copy, owner Meeran)
 

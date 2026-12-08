@@ -62,54 +62,128 @@ function Defaults({ categories }: { categories: string[] }) {
 }
 
 const WEIGHT_LABEL = SCORE_LABEL
+const toPercent = (w: Record<string, number>) =>
+  Object.fromEntries(Object.entries(w).map(([k, v]) => [k, Math.round(v * 10000) / 100]))
 
-function ScoreWeights() {
+const MODEL_TEXT: Record<'v1' | 'v2', string> = {
+  v1: 'Model 1 (original): eight AI marks and two measured.',
+  v2: 'Model 2: adds payoff and dialogue (AI) and activity (measured, a supporting part). A moment without speech leaves dialogue out; unreliable motion leaves activity out. Neither is counted as zero.',
+}
+
+/** Which score model ranks the moments. Switching re-scores every stored moment without the AI, and switching
+ * back gives the earlier scores exactly. Nothing switches by itself. */
+function ScoreModel() {
+  const qc = useQueryClient()
+  const current = useQuery({ queryKey: ['weights'], queryFn: api.weights })
+  const [confirm, setConfirm] = useState<'v1' | 'v2' | null>(null)
+  const change = useMutation({
+    mutationFn: (m: 'v1' | 'v2') => api.setScoreModel(m),
+    onSuccess: (saved) => {
+      qc.setQueryData(['weights'], saved)
+      setConfirm(null)
+      void qc.invalidateQueries({ queryKey: ['project'] })
+      void qc.invalidateQueries({ queryKey: ['moments'] })
+    },
+  })
+  if (current.isError) return <ErrorNote>{current.error.message}</ErrorNote>
+  if (!current.data) return <Spinner />
+  const active = current.data.model
+  return (
+    <div className="mb-6 rounded-lg border border-line p-4">
+      <p className="label">Score model in use</p>
+      <div className="space-y-2">
+        {(['v1', 'v2'] as const).map((m) => (
+          <label key={m} className="flex items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name="score-model"
+              className="mt-1"
+              checked={(confirm ?? active) === m}
+              onChange={() => setConfirm(m === active ? null : m)}
+            />
+            <span>
+              {MODEL_TEXT[m]} {m === active && <Badge tone="info">In use</Badge>}
+            </span>
+          </label>
+        ))}
+      </div>
+      {confirm && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button className="btn btn-primary" disabled={change.isPending} onClick={() => change.mutate(confirm)}>
+            {change.isPending ? 'Re-scoring…' : `Use ${confirm === 'v1' ? 'model 1' : 'model 2'} and re-score`}
+          </button>
+          <button className="btn" onClick={() => setConfirm(null)}>Cancel</button>
+          <span className="text-xs text-soft">
+            Every moment is re-scored from its stored parts; the AI is not asked. You can switch back at any time.
+          </span>
+        </div>
+      )}
+      {change.isError && <p className="mt-2 text-sm text-bad">{change.error.message}</p>}
+    </div>
+  )
+}
+
+function ScoreWeights({ model }: { model: 'v1' | 'v2' }) {
   const qc = useQueryClient()
   const current = useQuery({ queryKey: ['weights'], queryFn: api.weights })
   const [draft, setDraft] = useState<Record<string, number> | null>(null)
+  const set = current.data ? (model === 'v2' ? current.data.v2 : current.data) : null
 
   useEffect(() => {
-    if (current.data && draft === null)
-      setDraft(Object.fromEntries(Object.entries(current.data.weights).map(([k, v]) => [k, Math.round(v * 100)])))
-  }, [current.data, draft])
+    if (set && draft === null) setDraft(toPercent(set.weights))
+  }, [set, draft])
 
   const save = useMutation({
-    mutationFn: (w: Record<string, number>) => api.saveWeights(w),
+    mutationFn: (w: Record<string, number>) => api.saveWeights(w, model),
     onSuccess: (saved) => {
       qc.setQueryData(['weights'], saved)
-      setDraft(Object.fromEntries(Object.entries(saved.weights).map(([k, v]) => [k, Math.round(v * 100)])))
+      setDraft(toPercent(model === 'v2' ? saved.v2.weights : saved.weights))
       void qc.invalidateQueries({ queryKey: ['project'] })
       void qc.invalidateQueries({ queryKey: ['moments'] })
     },
   })
 
   if (current.isError) return <ErrorNote>{current.error.message}</ErrorNote>
-  if (!draft || !current.data) return <Spinner />
-  const total = Object.values(draft).reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0)
+  if (!draft || !current.data || !set) return <Spinner />
+  const total = Math.round(Object.values(draft).reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0) * 100) / 100
   const valid = Object.values(draft).every((v) => Number.isFinite(v) && v >= 0) && total > 0
+  const inUse = current.data.model === model
 
   return (
     <>
-      <p className="mb-4 text-sm text-soft">
-        Each moment gets eight marks out of ten from the AI and two measured from its sound and picture; “setup and
-        payoff” also takes in a check of the transcript. The score is their weighted average, worked out here, so
-        changing a weight re-scores every moment at once without asking the AI again. {current.data.note}
-      </p>
+      {model === 'v1' ? (
+        <p className="mb-4 text-sm text-soft">
+          Each moment gets eight marks out of ten from the AI and two measured from its sound and picture; “setup and
+          payoff” also takes in a check of the transcript. The score is their weighted average, worked out here, so
+          changing a weight re-scores every moment at once without asking the AI again. {current.data.note}
+        </p>
+      ) : (
+        <p className="mb-4 text-sm text-soft">
+          Model 2's weights were made once from your model 1 weights ({current.data.v2.rule ?? 'each × 0.85, plus the new parts'}
+          {current.data.v2.made_at ? `, on ${current.data.v2.made_at.slice(0, 10)}` : ''}). Your model 1 weights are kept
+          exactly as they are. {current.data.note}
+        </p>
+      )}
+      {!inUse && (
+        <p className="mb-3 text-xs text-faint">This model is not in use: saving keeps the weights but does not re-score.</p>
+      )}
       <div className="space-y-2.5">
-        {Object.keys(WEIGHT_LABEL).map((key) => (
+        {Object.keys(draft).map((key) => (
           <div key={key} className="flex items-center gap-3">
-            <label htmlFor={`w-${key}`} className="w-36 shrink-0 text-sm">
-              {WEIGHT_LABEL[key]}
+            <label htmlFor={`w-${model}-${key}`} className="w-36 shrink-0 text-sm">
+              {WEIGHT_LABEL[key] ?? key}
               <span className="block text-[10px] text-faint">
                 {SCORE_SOURCE_LABEL[current.data.source?.[key] ?? 'ai']}
+                {key === 'activity' ? ', supporting' : ''}
               </span>
             </label>
             <input
-              id={`w-${key}`}
+              id={`w-${model}-${key}`}
               type="number"
               min={0}
               max={100}
-              className="input h-9 w-20 tabular-nums"
+              step={0.01}
+              className="input h-9 w-24 tabular-nums"
               value={Number.isNaN(draft[key]) ? '' : draft[key]}
               onChange={(e) => {
                 save.reset()
@@ -129,9 +203,7 @@ function ScoreWeights() {
           disabled={save.isPending}
           onClick={() => {
             save.reset()
-            setDraft(
-              Object.fromEntries(Object.entries(current.data.defaults).map(([k, v]) => [k, Math.round(v * 100)])),
-            )
+            setDraft(toPercent(set.defaults))
           }}
         >
           Reset to defaults
@@ -143,11 +215,28 @@ function ScoreWeights() {
               ? save.error.message
               : save.isSuccess
                 ? 'Saved'
-                : total === 100
+                : Math.abs(total - 100) < 0.05
                   ? 'Total 100'
                   : `Total ${total}: scaled to 100 when saved`}
         </span>
       </div>
+    </>
+  )
+}
+
+function ScoreSettings() {
+  const [tab, setTab] = useState<'v1' | 'v2'>('v1')
+  return (
+    <>
+      <ScoreModel />
+      <div className="mb-4 flex gap-2">
+        {(['v1', 'v2'] as const).map((m) => (
+          <button key={m} className={`btn ${tab === m ? 'btn-primary' : ''}`} onClick={() => setTab(m)}>
+            {m === 'v1' ? 'Model 1 weights' : 'Model 2 weights'}
+          </button>
+        ))}
+      </div>
+      <ScoreWeights key={tab} model={tab} />
     </>
   )
 }
@@ -248,7 +337,7 @@ export default function Settings() {
             <Defaults categories={s.categories} />
           </Section>
           <Section title="Moment score weights">
-            <ScoreWeights />
+            <ScoreSettings />
           </Section>
           <SelfTest />
         </div>

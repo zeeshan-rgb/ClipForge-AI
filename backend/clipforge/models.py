@@ -36,6 +36,9 @@ class Project(Base):
     # own | licensed | creator_permission | unverified
     rights_status: Mapped[str] = mapped_column(String(30), default="unverified")
     rights_note: Mapped[str | None] = mapped_column(Text, default=None)
+    # Phase 12: until when the permission or licence holds (YYYY-MM-DD, inclusive), and its conditions
+    rights_expires: Mapped[str | None] = mapped_column(String(10), default=None)
+    rights_restrictions: Mapped[str | None] = mapped_column(Text, default=None)
     # the streamer whose recorded permission this project relies on (Permissions page)
     permission_id: Mapped[int | None] = mapped_column(Integer, default=None)
 
@@ -166,6 +169,8 @@ class Clip(Base):
     story: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     # Opening title: the owner's own words over the first seconds (text, look, timing, logo); see title_overlay.py
     title_overlay: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    # Phase 12: "Suggest hooks" ideas (hooks, titles, captions, story, edges), editable; nothing applied by itself
+    suggestions: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
 
     project: Mapped[Project] = relationship(back_populates="clips")
 
@@ -296,3 +301,37 @@ class Streamer(Base):
 
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class VideoStat(Base):
+    """What YouTube Analytics reported for one of the owner's uploaded Shorts on one day (Phase 12).
+
+    One row per video per day, so later stages can see how a Short grew. `sources` says, for every
+    metric, whether it is `actual` (as YouTube reported it), `estimated` (worked out, and labelled so)
+    or `unavailable` (YouTube gave no figure); a missing figure is never stored as zero.
+    """
+
+    __tablename__ = "video_stats"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # no foreign key: the figures belong to the video on YouTube, and stay if a clip is removed here
+    clip_id: Mapped[int | None] = mapped_column(Integer, default=None, index=True)
+    video_id: Mapped[str] = mapped_column(String(32), index=True)
+    day: Mapped[str] = mapped_column(String(10))  # YYYY-MM-DD the figures were fetched
+    fetched_at: Mapped[datetime] = mapped_column(default=utcnow)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    sources: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+
+class ChannelStat(Base):
+    """Channel figures from YouTube (Phase 12): `kind` "day" is one day of the daily series,
+    "totals" a snapshot of channel totals taken on `day`. Sources as in VideoStat."""
+
+    __tablename__ = "channel_stats"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), default="day")
+    day: Mapped[str] = mapped_column(String(10), index=True)
+    fetched_at: Mapped[datetime] = mapped_column(default=utcnow)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    sources: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)

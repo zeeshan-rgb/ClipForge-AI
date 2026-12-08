@@ -684,6 +684,21 @@ the owner with every proposal adopted. YouTube Shorts only.
 | 11.1 Advanced viral intelligence | Done: 4 new categories, hook score, measured sound and picture quality, transcript context check, flags, movement-burst candidates, duplicates by words; 22 tests; live on two openly licensed videos (details in PHASE11_PLAN.md) |
 | 11.2–11.8, 11.10 | Not started |
 
+## Phase 12 — Performance Intelligence — Stages 1–7 built 2026-12-08
+
+Plan, gates and results: [PHASE12_PLAN.md](PHASE12_PLAN.md) (sections 8 and 9).
+
+- Gate tested: each stage's tests plus the full suite (655 passed, 17 min);
+  `npm run build`; a browser check of the Performance page (with made-up
+  figures in the test data folder), Today, the rights fields, Suggest hooks and
+  the score model settings, on the `clipforge-test` server.
+- Failed and fixed: two test runs sharing one temporary folder broke each other
+  (rerun separately); a two-value comparison was reported twice as mirror
+  images; an applied weight suggestion was offered again on the same evidence;
+  a "Minimum viral score" label; `test_moments` updated because the score part descriptions now also cover model 2.
+- Not done: the owner's real analytics sign-in and first fetch; the model 2
+  benchmark with the AI (payoff and dialogue); first-3-second retention.
+
 ## Later
 
 Scheduling, multiple channels, batch VOD queues, analytics feedback into

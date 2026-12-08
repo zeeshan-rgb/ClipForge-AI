@@ -55,7 +55,22 @@ SUBSCORE_MEANING = {
     "audio_quality": "measured: speech level, clipping, silence and background in the sound",
     "visual_quality": "measured: sharpness, brightness, black and frozen picture",
 }
-SCORE_SOURCE = {**{k: "ai" for k in SUBSCORES}, **{k: "measured" for k in MEASURED}, "context": "ai+measured"}
+# Model "v2" (approved by the owner on 2026-12-08; see docs/PHASE12_PLAN.md section 7): three more parts.
+# Model "v1" (the ten parts above) is kept unchanged, for comparison and to go back to.
+V2_AI = ["payoff", "dialogue"]  # asked in the same AI requests as the parts above
+V2_MEASURED = ["activity"]  # measured by code from the stored motion curve (moment_quality.activity_score)
+V2_KEYS = SCORE_KEYS + V2_AI + V2_MEASURED
+V2_SCALE = 0.85  # every existing weight is scaled by this, so the existing parts keep their ratios
+V2_NEW_WEIGHTS = {"payoff": 0.08, "dialogue": 0.04, "activity": 0.03}
+DEFAULT_WEIGHTS_V2 = {**{k: round(v * V2_SCALE, 4) for k, v in DEFAULT_WEIGHTS.items()}, **V2_NEW_WEIGHTS}
+SCORE_MODELS = ("v1", "v2")
+SUBSCORE_MEANING.update({
+    "payoff": "how strongly it ends: a punchline, a result or a reaction (low if it fades out or stops before it)",
+    "dialogue": "clear, quotable lines worth hearing",
+    "activity": "measured: how much moves on screen compared with the rest of this video (a supporting factor)",
+})
+SCORE_SOURCE = {**{k: "ai" for k in SUBSCORES + V2_AI}, **{k: "measured" for k in MEASURED + V2_MEASURED},
+                "context": "ai+measured"}
 SCORE_NOTE = ("An estimate from the AI's judgement and measured signals, to rank moments against each other. "
               "It does not predict views.")
 
@@ -123,6 +138,57 @@ def clean_weights(raw: dict[str, Any] | None) -> dict[str, float]:
     return {k: round(v / total, 4) for k, v in out.items()}
 
 
+def v2_weights_from(v1: dict[str, Any] | None) -> dict[str, float]:
+    """The v2 weights made from a v1 set by the approved rule: each existing weight × 0.85, plus payoff 0.08,
+    dialogue 0.04 and activity 0.03. The v1 set itself is not changed."""
+    base = clean_weights(v1)
+    return clean_weights_v2({**{k: v * V2_SCALE for k, v in base.items()}, **V2_NEW_WEIGHTS})
+
+
+def clean_weights_v2(raw: dict[str, Any] | None) -> dict[str, float]:
+    """Like clean_weights, for the thirteen parts of model v2."""
+    out = {}
+    for key in V2_KEYS:
+        try:
+            out[key] = max(0.0, float((raw or {}).get(key, DEFAULT_WEIGHTS_V2[key])))
+        except (TypeError, ValueError):
+            out[key] = DEFAULT_WEIGHTS_V2[key]
+    total = sum(out.values())
+    if total <= 0:
+        return dict(DEFAULT_WEIGHTS_V2)
+    return {k: round(v / total, 4) for k, v in out.items()}
+
+
+def score_parts_v2(subscores: dict[str, Any], measured: dict[str, Any] | None = None,
+                   flags: dict[str, Any] | None = None) -> dict[str, int]:
+    """The v1 parts, plus payoff, dialogue and activity where they exist. Dialogue is left out for a
+    moment without speech (the no_dialogue flag), activity when there was no reliable motion curve:
+    a missing part is never counted as zero."""
+    parts = score_parts(subscores, measured)
+    if subscores.get("payoff") is not None:
+        parts["payoff"] = _clamp_score(subscores["payoff"])
+    if subscores.get("dialogue") is not None and not (flags or {}).get("no_dialogue"):
+        parts["dialogue"] = _clamp_score(subscores["dialogue"])
+    if (measured or {}).get("activity") is not None:
+        parts["activity"] = _clamp_score(measured["activity"])
+    return parts
+
+
+def parts_for(model: str, subscores: dict[str, Any], measured: dict[str, Any] | None = None,
+              flags: dict[str, Any] | None = None) -> dict[str, int]:
+    return score_parts_v2(subscores, measured, flags) if model == "v2" else score_parts(subscores, measured)
+
+
+def moment_score(model: str, subscores: dict[str, Any], weights: dict[str, float],
+                 measured: dict[str, Any] | None = None, flags: dict[str, Any] | None = None) -> int:
+    """0-100 under the chosen model: the weighted average of the parts the moment has, scaled up."""
+    parts = parts_for(model, subscores, measured, flags)
+    total_weight = sum(weights.get(k, 0.0) for k in parts)
+    if total_weight <= 0:
+        return 0
+    return int(round(sum(weights.get(k, 0.0) * v for k, v in parts.items()) / total_weight * 10))
+
+
 def score_parts(subscores: dict[str, Any], measured: dict[str, Any] | None = None) -> dict[str, int]:
     """Every score that exists for a moment, 0-10. Context blends the AI's view with the transcript check.
 
@@ -157,8 +223,11 @@ def _clamp_score(value: Any) -> int:
 
 
 def clean_subscores(raw: Any) -> dict[str, int]:
+    """The AI's parts. Payoff and dialogue (model v2) are kept only when the AI gave them."""
     raw = raw if isinstance(raw, dict) else {}
-    return {k: _clamp_score(raw.get(k)) for k in SUBSCORES}
+    out = {k: _clamp_score(raw.get(k)) for k in SUBSCORES}
+    out.update({k: _clamp_score(raw[k]) for k in V2_AI if raw.get(k) is not None})
+    return out
 
 
 # ---- step 1: the transcript pass ----------------------------------------------
@@ -210,8 +279,8 @@ def annotate(chunk: list[Line], events: list[dict[str, Any]]) -> str:
 
 _SCORES_SCHEMA = {
     "type": "object",
-    "properties": {k: {"type": "integer", "minimum": 0, "maximum": 10} for k in SUBSCORES},
-    "required": SUBSCORES,
+    "properties": {k: {"type": "integer", "minimum": 0, "maximum": 10} for k in SUBSCORES + V2_AI},
+    "required": SUBSCORES + V2_AI,
 }
 
 TEXT_SCHEMA = {
@@ -259,7 +328,7 @@ def _category_guide(categories: list[str]) -> str:
 
 
 def _rubric() -> str:
-    return "\n".join(f"- {k}: {SUBSCORE_MEANING[k]}" for k in SUBSCORES)
+    return "\n".join(f"- {k}: {SUBSCORE_MEANING[k]}" for k in SUBSCORES + V2_AI)
 
 
 def text_task(listing: str, categories: list[str], min_len: int, max_len: int, how_many: int) -> str:
@@ -680,6 +749,7 @@ def detect_moments(
     check: Callable[[], None] | None = None,
     motion: list[float] | None = None,
     motion_hop: float = 0.0,
+    model: str = "v1",
     measure: Callable[[Candidate], dict[str, Any]] | None = None,
     cuts: list[float] | None = None,
 ) -> tuple[list[Candidate], dict[str, Any]]:
@@ -707,7 +777,7 @@ def detect_moments(
         notes["text_calls"] += 1
         candidates += parse_text_moments(answer, chunk, categories, min_len, max_len, duration)
     for c in candidates:
-        c.score = viral_score(c.subscores, weights, c.measured)
+        c.score = moment_score(model, c.subscores, weights, c.measured, c.flags)
     candidates = drop_duplicates(candidates)
     notes["from_words"] = len(candidates)
 
@@ -762,7 +832,7 @@ def detect_moments(
             except (MediaError, OSError, ValueError) as exc:  # a measurement that fails leaves the AI scores
                 log.warning("Could not measure %.1f-%.1f s: %s", c.start, c.end, exc)
     for c in candidates:
-        c.score = viral_score(c.subscores, weights, c.measured)
+        c.score = moment_score(model, c.subscores, weights, c.measured, c.flags)
     ranked = select(drop_duplicates(candidates), options)
     notes["provider"] = reasoner.name  # the model that actually answered
     notes.update(found=len(ranked), selected=sum(c.selected for c in ranked),

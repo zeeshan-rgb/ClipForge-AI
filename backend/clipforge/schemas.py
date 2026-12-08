@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -10,7 +11,7 @@ from .captions import CaptionStyle
 from .duration import MAX_TARGET, MIN_TARGET, DurationSettings
 from .models import Project, iso
 from .music import MOODS
-from .rights import download_blocker
+from .rights import download_blocker, publish_status
 
 CATEGORIES = [
     "funny", "shocking", "unexpected", "horror", "rage",
@@ -19,7 +20,8 @@ CATEGORIES = [
     "suspense", "celebration", "punchline", "gameplay_outcome",
 ]
 
-RightsStatus = Literal["own", "licensed", "creator_permission", "unverified"]
+# pending: asked, no answer yet; not_authorized: the creator refused or the permission was withdrawn
+RightsStatus = Literal["own", "licensed", "creator_permission", "pending", "not_authorized", "unverified"]
 Layout = Literal["auto", "stacked", "full", "facecam_inset", "reaction", "split"]
 
 
@@ -107,6 +109,8 @@ class ProjectCreate(BaseModel):
     creator: str | None = Field(default=None, max_length=200)
     rights_status: RightsStatus = "unverified"
     rights_note: str | None = Field(default=None, max_length=2000)
+    rights_expires: date | None = None
+    rights_restrictions: str | None = Field(default=None, max_length=2000)
     options: ProjectOptions = Field(default_factory=ProjectOptions)
     # use the permission recorded for this streamer on the Permissions page
     permission_id: int | None = None
@@ -116,6 +120,8 @@ class RightsUpdate(BaseModel):
     rights_status: RightsStatus
     creator: str | None = Field(default=None, max_length=200)
     rights_note: str | None = Field(default=None, max_length=2000)
+    rights_expires: date | None = None
+    rights_restrictions: str | None = Field(default=None, max_length=2000)
 
 
 class AttachFile(BaseModel):
@@ -216,6 +222,9 @@ def project_to_dict(p: Project, *, clip_count: int = 0) -> dict[str, Any]:
         "creator": p.creator,
         "rights_status": p.rights_status,
         "rights_note": p.rights_note,
+        "rights_expires": p.rights_expires,
+        "rights_restrictions": p.rights_restrictions,
+        "publish_status": publish_status(p),
         "permission_id": p.permission_id,
         "options": normalise_options(p.options),
         "media": p.media,

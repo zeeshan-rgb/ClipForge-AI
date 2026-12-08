@@ -20,18 +20,22 @@ from ..context import AppContext, get_ctx
 from ..exports import export_folder
 from ..jobs.engine import job_to_dict
 from ..media import VIDEO_EXTENSIONS, tool_version
-from ..models import Clip, Job, Moment, Project, Setting
+from ..models import Clip, Job, Moment, Project, Setting, iso, utcnow
 from ..moments import (
     DEFAULT_WEIGHTS,
     SCORE_KEYS,
     SCORE_NOTE,
     SCORE_SOURCE,
     SUBSCORE_MEANING,
+    DEFAULT_WEIGHTS_V2,
+    SCORE_MODELS,
+    V2_KEYS,
     clean_weights,
-    viral_score,
+    clean_weights_v2,
+    moment_score,
 )
 from ..music import AUDIO_EXTENSIONS
-from ..pipelines import WEIGHTS_KEY, load_weights, reselect
+from ..pipelines import MODEL_KEY, WEIGHTS_KEY, WEIGHTS_V2_KEY, load_weights, load_weights_v2, reselect, score_model
 from ..schemas import CATEGORIES, ProjectOptions, project_to_dict
 
 router = APIRouter(prefix="/api", tags=["system"])
@@ -123,45 +127,94 @@ def put_defaults(body: ProjectOptions, ctx: AppContext = Depends(get_ctx)) -> di
     return body.model_dump()
 
 
-def _weights_view(weights: dict[str, float]) -> dict:
-    return {"weights": weights, "defaults": DEFAULT_WEIGHTS, "meaning": SUBSCORE_MEANING,
-            "source": SCORE_SOURCE, "note": SCORE_NOTE}
+def _weights_view(s) -> dict:
+    model = score_model(s)
+    v2_row = s.get(Setting, WEIGHTS_V2_KEY)
+    v2 = load_weights_v2(s)  # made once from the v1 weights if they do not exist yet; v1 is not changed
+    s.commit()
+    record = v2_row.value if v2_row is not None and isinstance(v2_row.value, dict) else (
+        s.get(Setting, WEIGHTS_V2_KEY).value)
+    return {"weights": load_weights(s), "defaults": DEFAULT_WEIGHTS, "meaning": SUBSCORE_MEANING,
+            "source": SCORE_SOURCE, "note": SCORE_NOTE, "model": model, "models": list(SCORE_MODELS),
+            "v2": {"weights": v2, "defaults": DEFAULT_WEIGHTS_V2, "made_from": record.get("made_from"),
+                   "made_at": record.get("made_at"), "rule": record.get("rule")}}
+
+
+def _rescore_all(s, model: str, weights: dict[str, float]) -> list[int]:
+    """Score every stored moment again under `model`, without the AI, and re-pick each project's clips."""
+    changed: list[int] = []
+    for moment in s.scalars(select(Moment)).all():
+        moment.score = moment_score(model, moment.subscores or {}, weights, moment.measured, moment.flags)
+    s.flush()
+    for project in s.scalars(select(Project)).all():
+        if (project.analysis or {}).get("moments"):
+            reselect(s, project)
+            changed.append(project.id)
+    return changed
 
 
 @router.get("/settings/weights")
 def get_weights(ctx: AppContext = Depends(get_ctx)) -> dict:
     with ctx.session() as s:
-        return _weights_view(load_weights(s))
+        return _weights_view(s)
 
 
 @router.put("/settings/weights")
-def put_weights(body: dict[str, float], ctx: AppContext = Depends(get_ctx)) -> dict:
-    """Change how the scores add up. Every stored moment is re-scored at once, without the AI."""
-    unknown = [k for k in body if k not in SCORE_KEYS]
+def put_weights(body: dict[str, float], model: str = "v1", ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Change how the scores add up, for model v1 (default) or v2. If that model is the one in use, every
+    stored moment is re-scored at once, without the AI."""
+    if model not in SCORE_MODELS:
+        raise HTTPException(422, f"Unknown score model: {model}")
+    keys = V2_KEYS if model == "v2" else SCORE_KEYS
+    unknown = [k for k in body if k not in keys]
     if unknown:
         raise HTTPException(422, f"Unknown score parts: {', '.join(unknown)}")
     if any(not isinstance(v, (int, float)) or v < 0 for v in body.values()) or sum(body.values()) <= 0:
         raise HTTPException(422, "Weights must be zero or more, and not all zero")
     # The body is the whole set: a part that is left out counts for nothing.
-    weights = clean_weights({k: body.get(k, 0) for k in SCORE_KEYS})
     changed: list[int] = []
     with ctx.session() as s:
-        row = s.get(Setting, WEIGHTS_KEY)
-        if row is None:
-            s.add(Setting(key=WEIGHTS_KEY, value=weights))
+        if model == "v2":
+            weights = clean_weights_v2({k: body.get(k, 0) for k in V2_KEYS})
+            load_weights_v2(s)  # keeps the record of how the first v2 set was made
+            row = s.get(Setting, WEIGHTS_V2_KEY)
+            row.value = {**row.value, "weights": weights, "edited_at": iso(utcnow())}
         else:
-            row.value = weights
-        for moment in s.scalars(select(Moment)).all():
-            moment.score = viral_score(moment.subscores or {}, weights, moment.measured)
-        s.flush()
-        for project in s.scalars(select(Project)).all():
-            if (project.analysis or {}).get("moments"):
-                reselect(s, project)
-                changed.append(project.id)
+            weights = clean_weights({k: body.get(k, 0) for k in SCORE_KEYS})
+            row = s.get(Setting, WEIGHTS_KEY)
+            if row is None:
+                s.add(Setting(key=WEIGHTS_KEY, value=weights))
+            else:
+                row.value = weights
+        if score_model(s) == model:
+            changed = _rescore_all(s, model, weights)
         s.commit()
+        out = _weights_view(s)
     for project_id in changed:
         ctx.bus.publish({"type": "project", "id": project_id})
-    return _weights_view(weights)
+    return out
+
+
+@router.put("/settings/score-model")
+def put_score_model(body: dict[str, str], ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Choose the score model (the owner's decision). Every stored moment is re-scored under it, without
+    the AI; switching back restores the earlier scores exactly, since the parts are kept."""
+    model = body.get("model")
+    if model not in SCORE_MODELS:
+        raise HTTPException(422, f"Choose one of: {', '.join(SCORE_MODELS)}")
+    with ctx.session() as s:
+        weights = load_weights_v2(s) if model == "v2" else load_weights(s)
+        row = s.get(Setting, MODEL_KEY)
+        if row is None:
+            s.add(Setting(key=MODEL_KEY, value=model))
+        else:
+            row.value = model
+        changed = _rescore_all(s, model, weights)
+        s.commit()
+        out = _weights_view(s)
+    for project_id in changed:
+        ctx.bus.publish({"type": "project", "id": project_id})
+    return out
 
 
 @router.get("/captions/presets")

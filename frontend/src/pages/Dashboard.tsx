@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { ProjectRow } from '../components/ProjectRow'
+import { Today } from '../components/Today'
 import { Empty, ErrorNote, JobPanel, PageHeader, Section, Spinner } from '../ui'
 
 function Stat({ label, value, note }: { label: string; value: number; note?: string }) {
@@ -44,6 +45,10 @@ export default function Dashboard() {
           value={s.active_jobs.length}
           note={s.jobs_by_status.failed ? `${s.jobs_by_status.failed} failed` : undefined}
         />
+      </div>
+
+      <div className="mt-6">
+        <Today />
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-5">
