@@ -24,6 +24,16 @@ events, scores using the new scene signals, emoji. (First-3-second retention
 was built on 2026-12-08: the Performance page shows it once analytics is
 connected.)
 
+Added after the close, the same day: a guess at who is speaking (mouth
+movement while words are heard; no AI, voices not recognised), which the
+camera follows when two people do not fit in the frame together; and
+separate Captions studio and Thumbnail studio pages. Full suite: 696
+passed, 1 failed (a real flaw: quick turns between speakers merged into
+one "unclear" stretch; speech is now judged in pieces of at most 1.6 s)
+and passed on rerun; 697 tests in all. On the test project's real video
+10 of 16 stretches of speech were matched to a face; whether those
+matches are right has not been checked by eye.
+
 ## Where it stands
 
 The app takes a video file or a permitted YouTube or Twitch link, analyses

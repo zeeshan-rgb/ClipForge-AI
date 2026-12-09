@@ -226,6 +226,11 @@ Options: `--port 9000`, `--no-browser`, `--data-dir <folder>`.
   screen and the clip's cuts, fades and sudden camera moves, all measured
   (no AI). Videos analysed before 2026-12-09 have no fades or camera moves
   until "Run analysis again" (which also asks the AI to pick moments again).
+  It also guesses who is speaking, from mouth movement while words are heard
+  (no AI; voices are not recognised), and when two people do not fit in the
+  frame together the camera goes to whoever seems to be speaking.
+- **Captions studio** and **Thumbnail studio** pages: the same clip as the
+  Clip editor, with only the caption panels, or only the title and thumbnail.
 - **Detected moments** page: the moments found in any project, with their
   scores and reasons.
 - **Hashtags every Short must carry** (up to five), under a project's clip

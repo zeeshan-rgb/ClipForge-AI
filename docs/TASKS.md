@@ -182,7 +182,7 @@ Shorts only.
       with its video) was added the same day. Captions studio (`/captions`)
       and Thumbnail studio (`/thumbnails`) were then made their own pages:
       the same project and clip picker as the Clip editor, showing only the
-      caption panels (style, word fixes, checks, lines) or the title and
+      caption panels (style, key words and translation, checks, lines; word fixes stay in the Clip editor's Edit the cut) or the title and
       thumbnail panels, with links to the same clip in the other pages. The
       Clip editor still has everything.
 

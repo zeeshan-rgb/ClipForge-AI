@@ -27,6 +27,7 @@ SPEECH_JOIN = 0.6  # words closer than this (seconds) are one stretch of speech
 SPEECH_PAD = 0.15  # a sample this close to a word counts as during speech
 MIN_SEEN = 0.5  # a face must be seen in at least this share of a stretch's samples to be a candidate
 MIN_ACTIVITY = 0.004  # mean mouth movement (share of full brightness) below which no mouth is moving
+WINDOW = 1.6  # speech is judged in pieces no longer than this, so a quick change of speaker is not lost
 UNCLEAR = 0.3  # below this confidence the stretch is reported as unclear, not given to anyone
 
 
@@ -115,7 +116,26 @@ def _stretches(speech: list[tuple[float, float]]) -> list[tuple[float, float]]:
             out[-1][1] = max(out[-1][1], b)
         else:
             out.append([a, b])
-    return [(a, b) for a, b in out]
+    pieces = []
+    for a, b in out:  # long stretches in equal pieces of at most WINDOW seconds
+        n = max(1, math.ceil((b - a) / WINDOW - 1e-9))
+        pieces += [(a + (b - a) * k / n, a + (b - a) * (k + 1) / n) for k in range(n)]
+    return pieces
+
+
+def _join(rows: list[dict]) -> list[dict]:
+    """Neighbouring pieces of one stretch of speech with the same result become one row (the lower confidence)."""
+    out: list[dict] = []
+    for r in rows:
+        last = out[-1] if out else None
+        if (last and abs(last["end"] - r["start"]) < 0.02 and last["result"] == r["result"]
+                and last["track"] == r["track"] and last.get("candidate") == r.get("candidate")):
+            last["end"] = r["end"]
+            if r["confidence"] is not None:
+                last["confidence"] = min(last["confidence"], r["confidence"])
+        else:
+            out.append(dict(r))
+    return out
 
 
 def _mean(values: list[float]) -> float | None:
@@ -169,6 +189,7 @@ def speakers(tracks: list[dict], speech: list[tuple[float, float]]) -> dict[str,
             row["result"] = "speaking" if conf >= UNCLEAR else "unclear"
             row["candidate"] = tid
         out.append(row)
+    out = _join(out)
     total = sum(r["end"] - r["start"] for r in out) or 1.0
     by = []
     for tr in tracks:

@@ -383,7 +383,7 @@ export type EditorView = 'all' | 'captions' | 'thumbnail'
 const VIEWS: Record<EditorView, { title: string; subtitle: string; empty: string }> = {
   all: { title: 'Clip editor', subtitle: "Each clip's framing, captions, music and final 1080×1920 render.",
          empty: 'Pick a project above to edit its clips.' },
-  captions: { title: 'Captions studio', subtitle: 'The words on screen: style, fixes to misheard words, and the checks on timing and placement.',
+  captions: { title: 'Captions studio', subtitle: 'The words on screen: style, key words, translation, and the checks on timing and placement.',
               empty: 'Pick a project above to work on its captions.' },
   thumbnail: { title: 'Thumbnail studio', subtitle: 'The title and the thumbnail for each Short: frames from the real video, text and your brand.',
                empty: 'Pick a project above to make its titles and thumbnails.' },
@@ -575,7 +575,7 @@ function StudioLinks({ project, clip, view }: { project: Project; clip: Clip; vi
     <p className="text-xs leading-relaxed text-faint">
       The same clip in the{' '}
       <Link to={`/editor${q}`} className="text-accent hover:underline">Clip editor</Link>
-      {' '}(cut, framing, music, final render)
+      {' '}(cut, misheard-word fixes, framing, music, final render)
       {view === 'captions' ? (
         <> or the <Link to={`/thumbnails${q}`} className="text-accent hover:underline">Thumbnail studio</Link>.</>
       ) : (

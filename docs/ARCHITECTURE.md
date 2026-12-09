@@ -722,6 +722,18 @@ requests.
   (`analysis/video_signals.py` now keeps a brightness series, fades, and
   whole-picture shifts by phase correlation). No AI; every event says
   `source: measured`.
+- Speaker guess: `scan_faces` also stores, per face, `mouth_motion` (mean
+  change in the lower third of the face box between samples, minus the change
+  in the upper face) as a third element of each sample in the faces file;
+  older files without it are scanned again once (`scan_has_mouth`).
+  `scene.speakers` gives each stretch of speech to the face whose mouth moved
+  most, with a confidence against the other faces and that face's quiet
+  level. `framing.speaking_boxes` turns that into one box per sample, and
+  `follow_target` uses it only when the people do not fit together; the
+  camera path records `speaker_samples`.
+- Captions studio and Thumbnail studio are `ClipWorkspace` in
+  `pages/ClipEditor.tsx` with a `view` of `captions` or `thumbnail`: the same
+  data and panels, fewer of them.
 - The manual edit layer (`clip_edits.py`, `api/edits.py`) is an input to the
   existing stages, not a second render path: it sets the clip's segments, and
   `_overlays` applies the word fixes before the captions are built and uses
