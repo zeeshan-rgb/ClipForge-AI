@@ -26,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Clip, Moment, Project, Setting, VideoStat, iso, utcnow
-from .moments import SCORE_MODELS, V2_KEYS, SCORE_KEYS, clean_weights, clean_weights_v2, parts_for
+from .moments import MODEL_KEYS, SCORE_MODELS, clean_for, clean_weights, parts_for  # noqa: F401  (clean_weights: used by callers)
 from .performance import _parse, public_since
 
 MIN_INSIGHT = 5  # Shorts per group before a group is compared (owner's decision 7)
@@ -300,8 +300,10 @@ def suggestions(recs: list[dict[str, Any]], weights: dict[str, float], model: st
     same evidence is never applied twice."""
     applied = _in_force(past or [])
     out = []
-    keys = V2_KEYS if model == "v2" else SCORE_KEYS
-    clean = clean_weights_v2 if model == "v2" else clean_weights
+    keys = MODEL_KEYS.get(model, MODEL_KEYS["v1"])
+
+    def clean(w):
+        return clean_for(model, w)
     for c in correlations(recs, window, metric):
         if c["part"] not in keys or c["rho"] is None or c["n"] < MIN_SUGGEST or abs(c["rho"]) < MIN_RHO:
             continue

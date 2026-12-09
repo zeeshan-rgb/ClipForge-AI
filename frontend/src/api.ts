@@ -135,15 +135,18 @@ export interface Weights {
   meaning: Record<string, string>
   source: Record<string, 'ai' | 'measured' | 'ai+measured'>
   note: string
-  model: 'v1' | 'v2'
+  model: 'v1' | 'v2' | 'v3'
   models: string[]
-  v2: {
-    weights: Record<string, number>
-    defaults: Record<string, number>
-    made_from: Record<string, number> | null
-    made_at: string | null
-    rule: string | null
-  }
+  v2: WeightSet
+  v3: WeightSet
+}
+
+export interface WeightSet {
+  weights: Record<string, number>
+  defaults: Record<string, number>
+  made_from: Record<string, number> | null
+  made_at: string | null
+  rule: string | null
 }
 
 export type LearningWindow = 'd7' | 'd28'
@@ -634,6 +637,7 @@ export interface CaptionStyle {
   profanity_filter?: boolean
   dim_unsure?: boolean
   translated?: boolean
+  emoji?: boolean
 }
 
 export interface PresetValues {
@@ -682,6 +686,7 @@ export interface ClipCaptions {
   key_words?: string[]
   chosen_key_words?: string[]
   translated?: { language: string; by: string } | null
+  emoji?: { shown: { start: number; end: number; code: string; word: string }[]; missing: string[] } | null
   translation?: { language: string; by: string; at: string; lines: { start: number; end: number; text: string }[] }
 }
 
@@ -1328,9 +1333,9 @@ export const api = {
   updateCaptions: (projectId: number, style: CaptionStyle) =>
     request<Project>(`/api/projects/${projectId}/captions`, { method: 'PATCH', body: JSON.stringify(style) }),
   weights: () => request<Weights>('/api/settings/weights'),
-  saveWeights: (w: Record<string, number>, model: 'v1' | 'v2' = 'v1') =>
+  saveWeights: (w: Record<string, number>, model: 'v1' | 'v2' | 'v3' = 'v1') =>
     request<Weights>(`/api/settings/weights?model=${model}`, { method: 'PUT', body: JSON.stringify(w) }),
-  setScoreModel: (model: 'v1' | 'v2') =>
+  setScoreModel: (model: 'v1' | 'v2' | 'v3') =>
     request<Weights>('/api/settings/score-model', { method: 'PUT', body: JSON.stringify({ model }) }),
   jobs: (projectId?: number) =>
     request<Job[]>(projectId === undefined ? '/api/jobs' : `/api/jobs?project_id=${projectId}`),

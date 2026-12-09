@@ -39,6 +39,7 @@ from .analysis.video_signals import analyse_video
 from .ingest import PLATFORM_LABELS, IngestRefused, source_for
 from .jobs.engine import Pipeline, StageContext, StageDef
 from . import brand as brand_mod
+from . import caption_emoji as emoji_mod
 from . import scene as scene_mod
 from . import clip_edits as edits_mod
 from . import analytics
@@ -56,6 +57,7 @@ from .captions import (build_captions, clip_words, credit_tag_text, label_size, 
 from .duration import ClipPlan, Context, DurationSettings, Word, plan_moment
 from .framing import (
     LAYOUT_LABELS,
+    Box,
     OUT_H,
     OUT_W,
     FramePlan,
@@ -113,7 +115,8 @@ from .music import (
     write_envelope,
 )
 from .schemas import ProjectOptions, normalise_options
-from .moments import SCORE_MODELS, Line, clean_weights, clean_weights_v2, detect_moments, v2_weights_from
+from .moments import (SCORE_MODELS, Line, clean_weights, clean_weights_v2, clean_weights_v3, detect_moments,
+                      v2_weights_from, v3_weights_from)
 from .moments import select as pick_selected
 from .rights import download_blocker, publish_status, write_rights_file
 
@@ -435,6 +438,7 @@ def _unworded_speech(transcriber, audio: str, a: float, b: float, rows: list[dic
 
 WEIGHTS_KEY = "score_weights"  # model v1: the owner's weights, never rewritten by an upgrade
 WEIGHTS_V2_KEY = "score_weights_v2"  # model v2: made once from the v1 weights by the 0.85 rule, then the owner's
+WEIGHTS_V3_KEY = "score_weights_v3"  # model v3: made once from the v2 weights by the 0.97 rule, then the owner's
 MODEL_KEY = "score_model"  # which model scores moments; "v1" until the owner switches
 
 
@@ -460,6 +464,52 @@ def load_weights_v2(s: Session) -> dict[str, float]:
     return weights
 
 
+def load_weights_v3(s: Session) -> dict[str, float]:
+    """The v3 weights. The first time, they are made from the v2 weights (themselves made from v1 if need be)
+    by the approved rule and stored with a record of how; the v1 and v2 weights are left exactly as they are."""
+    row = s.get(Setting, WEIGHTS_V3_KEY)
+    if row is not None and isinstance(row.value, dict) and row.value.get("weights"):
+        return clean_weights_v3(row.value["weights"])
+    v2 = load_weights_v2(s)
+    weights = v3_weights_from(v2)
+    s.add(Setting(key=WEIGHTS_V3_KEY, value={
+        "weights": weights, "made_at": iso(utcnow()), "made_from": dict(v2),
+        "rule": "each v2 weight x 0.97, plus pace 0.03 (approved 2026-12-09)",
+    }))
+    s.flush()
+    return weights
+
+
+def load_weights_for(s: Session, model: str) -> dict[str, float]:
+    return {"v2": load_weights_v2, "v3": load_weights_v3}.get(model, load_weights)(s)
+
+
+def weights_row_key(model: str) -> str:
+    return {"v2": WEIGHTS_V2_KEY, "v3": WEIGHTS_V3_KEY}.get(model, WEIGHTS_KEY)
+
+
+def backfill_pace(settings, s: Session) -> int:
+    """Measure pace for stored moments that do not have it, from each project's stored video signals (no AI,
+    nothing re-read from the video). Moments of a video analysed before fades and camera moves existed are
+    left without it."""
+    from . import moment_quality
+
+    done = 0
+    cache: dict[int, dict] = {}
+    for m in s.scalars(select(Moment)).all():
+        if (m.measured or {}).get("pace") is not None:
+            continue
+        if m.project_id not in cache:
+            f = settings.project_dir(m.project_id) / "video_signals.json"
+            cache[m.project_id] = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+        pace = moment_quality.pace_score(cache[m.project_id], m.start, m.end)
+        if pace is not None:
+            m.measured = {**(m.measured or {}), "pace": pace}
+            done += 1
+    s.flush()
+    return done
+
+
 def score_model(s: Session) -> str:
     row = s.get(Setting, MODEL_KEY)
     value = row.value if row is not None else None
@@ -468,7 +518,7 @@ def score_model(s: Session) -> str:
 
 def active_weights(s: Session) -> tuple[str, dict[str, float]]:
     model = score_model(s)
-    return model, (load_weights_v2(s) if model == "v2" else load_weights(s))
+    return model, load_weights_for(s, model)
 
 
 def _moments(ctx: StageContext) -> dict:
@@ -496,7 +546,11 @@ def _moments(ctx: StageContext) -> dict:
     audio = Path(audio_path) if audio_path else None
 
     def measure(c) -> dict:
-        return moment_quality.measure(ctx.settings, audio, proxy, motion, motion_hop, c.start, c.end)
+        out = moment_quality.measure(ctx.settings, audio, proxy, motion, motion_hop, c.start, c.end)
+        pace = moment_quality.pace_score(video_signals, c.start, c.end)
+        if pace is not None:
+            out["pace"] = pace  # used only by score model v3
+        return out
 
     if not lines and not events:
         with ctx.session() as s:
@@ -1069,6 +1123,7 @@ def _render_clip(ctx: StageContext, c: dict, words: list, tracks: dict, options:
                         "gain_db": None if gain is None else round(gain, 2), "target_lufs": TARGET_LUFS}
         draw = brand_mod.with_watermark(title_mod.with_logo(drawer(plan, width, scale), title_layout, o["logo"], width),
                                         o["watermark"], o["mark"], width)
+        draw = emoji_mod.with_emoji(draw, o["emoji"]["picks"], o["emoji"]["images"], o["emoji"]["y"], width)
         render_framed(ctx.settings, video, dest, segments, draw, size, ass_path,
                       width=width, fps=fps, has_audio=has_audio, music=spec, audio_channels=channels, final=final,
                       gain_db=gain, peak_limit=limit, check=ctx.check, on_progress=on_progress, voice=voice,
@@ -1102,7 +1157,8 @@ def _render_clip(ctx: StageContext, c: dict, words: list, tracks: dict, options:
             "has_audio": has_audio, "music_used": spec is not None, "voice_used": voice is not None,
             "story": story_mod.contribution(story, length), "narration": narration,
             "title": title_layout.summary() if title_layout else None, "watermark": o["watermark"],
-            "edited_words": o["edited_words"]}
+            "edited_words": o["edited_words"],
+            "emoji": {"shown": o["emoji"]["picks"], "missing": o["emoji"]["missing"]} if style_in.emoji else None}
 
 
 def _overlays(settings, project_id: int, c: dict, words: list, options: ProjectOptions, W: int, H: int,
@@ -1126,6 +1182,15 @@ def _overlays(settings, project_id: int, c: dict, words: list, options: ProjectO
     result = build_captions(nearby, [list(seg) for seg in segments], length, style_in,
                             position=placement["caption_position"], label=placement["label"],
                             tag=placement["tag"], key_words=c.get("key_words"), translation=c.get("translation"))
+    # emoji beside the captions, only when the style asks for them; chosen by code from a fixed word list
+    emoji = {"picks": [], "images": {}, "missing": [], "y": 0.0}
+    if style_in.enabled and style_in.emoji:
+        picks = emoji_mod.pick(result.lines, length)
+        images, missing = emoji_mod.load(settings.emoji_dir, picks)
+        emoji = {"picks": [x for x in picks if x["code"] in images], "images": images, "missing": missing,
+                 "y": emoji_mod.anchor_y(placement["caption_position"], style.size, style.outline)}
+    emoji_block = ([title_mod.Obstacle(Box(OUT_W / 2 - emoji_mod.SIZE / 2, emoji["y"] - emoji_mod.SIZE / 2,
+                                           emoji_mod.SIZE, emoji_mod.SIZE), "emoji")] if emoji["picks"] else [])
     story = story_mod.normalise(c.get("story"))
     ass_text = result.ass
     if story["lines"] or story["cards"] or story["stickers"]:
@@ -1137,6 +1202,7 @@ def _overlays(settings, project_id: int, c: dict, words: list, options: ProjectO
             logo = title_mod.load_logo(title_mod.logo_dir(settings, project_id) / Path(spec.logo).name)
         blockers = title_mod.obstacles(placement, style.size, style.outline, result.lines if style_in.enabled else [],
                                        story, min(spec.seconds, length))
+        blockers += [b for b in emoji_block if any(x["start"] < spec.seconds for x in emoji["picks"])]
         layout = title_mod.place(spec, length, blockers, faces_in_output(plan, samples, spec.seconds),
                                  title_mod.logo_aspect(logo))
         ass_text = title_mod.add_to_ass(ass_text or to_ass([], style), layout)
@@ -1145,6 +1211,7 @@ def _overlays(settings, project_id: int, c: dict, words: list, options: ProjectO
     if profile is not None and profile.watermark.enabled:  # the brand logo, clear of everything above
         blockers = title_mod.obstacles(placement, style.size, style.outline,
                                        result.lines if style_in.enabled else [], story, length)
+        blockers += emoji_block
         if layout is not None:
             blockers.append(title_mod.Obstacle(layout.box, "opening title"))
         watermark, mark = brand_mod.watermark_for(settings, row, profile, blockers,
@@ -1152,7 +1219,7 @@ def _overlays(settings, project_id: int, c: dict, words: list, options: ProjectO
     return {"plan": plan, "placement": placement, "result": result, "story": story, "ass": ass_text,
             "edited_words": edited_words,
             "style_in": style_in, "nearby": nearby, "title": layout, "logo": logo, "watermark": watermark,
-            "mark": mark}
+            "mark": mark, "emoji": emoji}
 
 
 def title_still(settings, s: Session, project_id: int, clip_id: int, spec: dict, at: float, dest: Path,
@@ -1198,6 +1265,7 @@ def title_still(settings, s: Session, project_id: int, clip_id: int, spec: dict,
         raise MediaError("Could not read a frame from the video")
     draw = brand_mod.with_watermark(title_mod.with_logo(drawer(o["plan"], width, scale), o["title"], o["logo"], width),
                                     o["watermark"], o["mark"], width)
+    draw = emoji_mod.with_emoji(draw, o["emoji"]["picks"], o["emoji"]["images"], o["emoji"]["y"], width)
     dest.parent.mkdir(parents=True, exist_ok=True)
     plain = dest.with_name(dest.stem + "_plain.png")
     ok, buf = cv2.imencode(".png", draw(frame, at))
@@ -1290,7 +1358,7 @@ def _captions(ctx: StageContext) -> dict:
                                  "position": placement["caption_position"], "moved": placement["caption_note"],
                                  "face_share": placement["caption_face_share"], "label": placement["label"],
                                  "tag": placement["tag"], "title": done.get("title"),
-                                 "edited_words": done.get("edited_words") or []}
+                                 "edited_words": done.get("edited_words") or [], "emoji": done.get("emoji")}
                 s.commit()
 
     with ctx.session() as s:  # the summary covers every clip, not just the ones rendered this time

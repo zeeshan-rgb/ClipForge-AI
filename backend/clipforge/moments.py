@@ -63,13 +63,24 @@ V2_KEYS = SCORE_KEYS + V2_AI + V2_MEASURED
 V2_SCALE = 0.85  # every existing weight is scaled by this, so the existing parts keep their ratios
 V2_NEW_WEIGHTS = {"payoff": 0.08, "dialogue": 0.04, "activity": 0.03}
 DEFAULT_WEIGHTS_V2 = {**{k: round(v * V2_SCALE, 4) for k, v in DEFAULT_WEIGHTS.items()}, **V2_NEW_WEIGHTS}
-SCORE_MODELS = ("v1", "v2")
+# Model "v3" (approved by the owner on 2026-12-09): model v2 plus one measured part, "pace", from the cuts,
+# fades and sudden camera moves the video-signals stage finds. Made from the v2 weights the same way v2 was
+# made from v1; v1 and v2 are kept unchanged.
+V3_MEASURED = ["pace"]
+V3_KEYS = V2_KEYS + V3_MEASURED
+V3_SCALE = 0.97
+V3_NEW_WEIGHTS = {"pace": 0.03}
+DEFAULT_WEIGHTS_V3 = {**{k: round(v * V3_SCALE, 4) for k, v in DEFAULT_WEIGHTS_V2.items()}, **V3_NEW_WEIGHTS}
+SCORE_MODELS = ("v1", "v2", "v3")
 SUBSCORE_MEANING.update({
+    "pace": "measured: how often the picture changes (cuts, fades, sudden camera moves) compared with the rest "
+            "of this video (a supporting factor)",
     "payoff": "how strongly it ends: a punchline, a result or a reaction (low if it fades out or stops before it)",
     "dialogue": "clear, quotable lines worth hearing",
     "activity": "measured: how much moves on screen compared with the rest of this video (a supporting factor)",
 })
-SCORE_SOURCE = {**{k: "ai" for k in SUBSCORES + V2_AI}, **{k: "measured" for k in MEASURED + V2_MEASURED},
+SCORE_SOURCE = {**{k: "ai" for k in SUBSCORES + V2_AI},
+                **{k: "measured" for k in MEASURED + V2_MEASURED + V3_MEASURED},
                 "context": "ai+measured"}
 SCORE_NOTE = ("An estimate from the AI's judgement and measured signals, to rank moments against each other. "
               "It does not predict views.")
@@ -174,8 +185,42 @@ def score_parts_v2(subscores: dict[str, Any], measured: dict[str, Any] | None = 
     return parts
 
 
+def v3_weights_from(v2: dict[str, Any] | None) -> dict[str, float]:
+    """The v3 weights made from a v2 set by the approved rule: each v2 weight × 0.97, plus pace 0.03.
+    The v2 set itself is not changed."""
+    base = clean_weights_v2(v2)
+    return clean_weights_v3({**{k: v * V3_SCALE for k, v in base.items()}, **V3_NEW_WEIGHTS})
+
+
+def clean_weights_v3(raw: dict[str, Any] | None) -> dict[str, float]:
+    """Like clean_weights, for the fourteen parts of model v3."""
+    out = {}
+    for key in V3_KEYS:
+        try:
+            out[key] = max(0.0, float((raw or {}).get(key, DEFAULT_WEIGHTS_V3[key])))
+        except (TypeError, ValueError):
+            out[key] = DEFAULT_WEIGHTS_V3[key]
+    total = sum(out.values())
+    if total <= 0:
+        return dict(DEFAULT_WEIGHTS_V3)
+    return {k: round(v / total, 4) for k, v in out.items()}
+
+
+MODEL_KEYS = {"v1": SCORE_KEYS, "v2": V2_KEYS, "v3": V3_KEYS}
+MODEL_DEFAULTS = {"v1": DEFAULT_WEIGHTS, "v2": DEFAULT_WEIGHTS_V2, "v3": DEFAULT_WEIGHTS_V3}
+
+
+def clean_for(model: str, raw: dict[str, Any] | None) -> dict[str, float]:
+    return {"v2": clean_weights_v2, "v3": clean_weights_v3}.get(model, clean_weights)(raw)
+
+
 def parts_for(model: str, subscores: dict[str, Any], measured: dict[str, Any] | None = None,
               flags: dict[str, Any] | None = None) -> dict[str, int]:
+    if model == "v3":
+        parts = score_parts_v2(subscores, measured, flags)
+        if (measured or {}).get("pace") is not None:  # left out, never zero, when it was not measured
+            parts["pace"] = _clamp_score(measured["pace"])
+        return parts
     return score_parts_v2(subscores, measured, flags) if model == "v2" else score_parts(subscores, measured)
 
 

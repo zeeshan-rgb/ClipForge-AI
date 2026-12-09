@@ -8,6 +8,7 @@ const SOURCE: Record<string, string> = {
   audio_quality: 'measured',
   visual_quality: 'measured',
   activity: 'measured (supporting)',
+  pace: 'measured (supporting)',
   context: 'AI + transcript',
 }
 

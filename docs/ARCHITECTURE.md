@@ -731,6 +731,18 @@ requests.
   level. `framing.speaking_boxes` turns that into one box per sample, and
   `follow_target` uses it only when the people do not fit together; the
   camera path records `speaker_samples`.
+- Score model v3 (`moments.py`): `V3_KEYS` = v2 plus `pace`, from
+  `moment_quality.pace_score` over the stored `video_signals.json`. Weights in
+  the `score_weights_v3` setting, made once from v2 by `load_weights_v3`;
+  `MODEL_KEYS`, `clean_for` and `load_weights_for` replace the v1/v2
+  branches in the settings and learning code. Switching to v3 calls
+  `backfill_pace` before re-scoring.
+- Emoji (`caption_emoji.py`): `pick` works on the caption lines after
+  `build_captions`, so the ASS file is untouched; `_overlays` loads the
+  pictures from `settings.emoji_dir` and `with_emoji` wraps the frame drawer
+  after the watermark (the ASS captions are drawn over the picture later by
+  FFmpeg). The emoji square is an obstacle for the opening title and the
+  watermark.
 - Captions studio and Thumbnail studio are `ClipWorkspace` in
   `pages/ClipEditor.tsx` with a `view` of `captions` or `thumbnail`: the same
   data and panels, fewer of them.

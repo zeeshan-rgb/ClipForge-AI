@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from .. import learning as lr
 from ..context import AppContext, get_ctx
 from ..models import Setting, iso, utcnow
-from ..pipelines import WEIGHTS_KEY, WEIGHTS_V2_KEY, active_weights, explain_text, load_weights_v2
+from ..pipelines import WEIGHTS_KEY, active_weights, explain_text, load_weights_for, weights_row_key
 from ..schemas import ProjectOptions
 from .system import _DEFAULTS_KEY, _rescore_all
 
@@ -49,10 +49,10 @@ class Apply(BaseModel):
     metric: Metric = "views"
 
 
-def _set_weights(s, model: str, weights: dict) -> list[int]:
-    if model == "v2":
-        load_weights_v2(s)
-        row = s.get(Setting, WEIGHTS_V2_KEY)
+def _set_weights(s, model: str, weights: dict, settings=None) -> list[int]:
+    if model in ("v2", "v3"):
+        load_weights_for(s, model)
+        row = s.get(Setting, weights_row_key(model))
         row.value = {**row.value, "weights": weights, "edited_at": iso(utcnow())}
     else:
         row = s.get(Setting, WEIGHTS_KEY)
@@ -60,7 +60,7 @@ def _set_weights(s, model: str, weights: dict) -> list[int]:
             s.add(Setting(key=WEIGHTS_KEY, value=weights))
         else:
             row.value = weights
-    return _rescore_all(s, model, weights)
+    return _rescore_all(s, model, weights, settings)
 
 
 def _set_default(s, path: str, value) -> None:
@@ -84,7 +84,7 @@ def apply_suggestion(body: Apply, ctx: AppContext = Depends(get_ctx)) -> dict:
             raise HTTPException(409, "That suggestion is no longer supported by the figures. Refresh to see the "
                                      "current ones.")
         if sug["kind"] == "weight":
-            changed = _set_weights(s, sug["model"], sug["after"])
+            changed = _set_weights(s, sug["model"], sug["after"], ctx.settings)
         else:
             _set_default(s, sug["key"], sug["after"])
         entry = lr.add_history(s, {"action": "applied", "suggestion": sug["id"], "kind": sug["kind"],
@@ -108,7 +108,7 @@ def revert(n: int, ctx: AppContext = Depends(get_ctx)) -> dict:
         if any(e.get("action") == "reverted" and e.get("reverts") == n for e in items):
             raise HTTPException(409, "That change was already reverted.")
         if entry["kind"] == "weight":
-            changed = _set_weights(s, entry["model"], entry["before"])
+            changed = _set_weights(s, entry["model"], entry["before"], ctx.settings)
         else:
             _set_default(s, entry["key"], entry["before"])
         out = lr.add_history(s, {"action": "reverted", "reverts": n, "kind": entry["kind"],

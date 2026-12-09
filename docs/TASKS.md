@@ -55,7 +55,8 @@ Shorts only.
       in 12 minutes; spot-checked frames were real fades and tilts. Not built:
       AI frame events (explosion, win, celebration...) and the AI vision
       provider (framing must not call the AI, and the AI layer takes no
-      images); moments do not use the new events. The speaker guess was
+      images); moments use the new events only under score model 3 (below).
+      The speaker guess was
       added the same day (below). Videos analysed
       before this have no fades or camera moves until "Run analysis again"
       (which also asks the AI to pick moments again).
@@ -77,6 +78,35 @@ Shorts only.
       head also brightens and darkens (the brightening is not counted; each
       stretch goes to the right face); the "cannot tell" cases; and the
       camera moving to the second speaker.
+- [x] Score model 3 with "pace" (owner-approved 2026-12-09). Model 2 plus
+      one measured part: how often the picture changes in the moment (hard
+      cuts, fades, sudden camera moves) against the rest of the video,
+      5 + 2.5·log2((changes + ½) ÷ (expected + ½)), 0–10, a supporting part
+      (3%). Model 3's weights are made once from the owner's model 2 weights
+      (each × 0.97, plus pace 0.03) and stored with a record of how; model 1
+      and 2 weights are never changed, and model 1 stays in use until the
+      owner switches in Settings. Switching measures pace for stored moments
+      from the saved video signals (no AI, nothing re-read); a video analysed
+      before fades and camera moves existed leaves pace out (never zero).
+      Switching back restores the earlier scores exactly. Tests
+      (`test_pace_and_emoji.py`, 3): the formula, weights made from an edited
+      model 2 set without touching it, and switching there and back through
+      the app with the AI never asked.
+- [x] Emoji beside captions (owner-approved 2026-12-09). A caption style
+      option, off by default ("Emoji above the captions"). Code picks the
+      emoji from a fixed list of 44 (for example "money" 💰, "winning" 🏆,
+      "funny" 😂) when a listed word is said: one per caption line at most,
+      two seconds apart, shown at least 0.8 s, drawn as a picture centred
+      just above the line by the frame compositor. The words, the subtitle
+      file and every caption check are unchanged. The pictures are Google's
+      Noto Emoji (the ones Android phones show; Apple's are not licensed
+      for videos), 128 px PNGs in `tools\emoji` (not in git; source and
+      licence there). A missing picture is skipped and reported. The Captions
+      section lists which emoji show and when. Tests (4): choice and spacing,
+      the words unchanged, drawing only while shown and skipping a missing
+      picture, the installed pictures covering the list. Checked on the test
+      project's render: 🏆 and 💰 on "winning" and "money", above the line.
+      Not done: emoji are not placed clear of faces.
 - [x] 11.3 Caption intelligence (2026-12-09). Presets Podcast and
       Storytelling. Caption style options: mask swear words (first letter kept,
       "f***"; word count and timing unchanged; flagged in the caption checks),
@@ -90,8 +120,7 @@ Shorts only.
       lines, burned in only when the style asks, never mixed with the original,
       and the original is shown if it no longer matches the lines. Tests:
       `test_caption_intelligence.py` (6); Phase 6 caption tests still pass.
-      Not done: AI-suggested emoji (left out: it would add text that was not
-      said); "emotion" punch beyond the existing shouted-word colour; the
+      Emoji were added later (below); "emotion" punch beyond the existing shouted-word colour; the
       translation label is in the caption checks, not on screen.
 - [x] 11.4 Title, description and thumbnail studio (2026-12-09).
       Thumbnails (Clip editor → Thumbnail): 12 real frames of the final Short,

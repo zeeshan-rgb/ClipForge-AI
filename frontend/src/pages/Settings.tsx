@@ -65,9 +65,13 @@ const WEIGHT_LABEL = SCORE_LABEL
 const toPercent = (w: Record<string, number>) =>
   Object.fromEntries(Object.entries(w).map(([k, v]) => [k, Math.round(v * 10000) / 100]))
 
-const MODEL_TEXT: Record<'v1' | 'v2', string> = {
+type Model = 'v1' | 'v2' | 'v3'
+const MODEL_NAME: Record<Model, string> = { v1: 'model 1', v2: 'model 2', v3: 'model 3' }
+
+const MODEL_TEXT: Record<Model, string> = {
   v1: 'Model 1 (original): eight AI marks and two measured.',
   v2: 'Model 2: adds payoff and dialogue (AI) and activity (measured, a supporting part). A moment without speech leaves dialogue out; unreliable motion leaves activity out. Neither is counted as zero.',
+  v3: 'Model 3: model 2 plus pace (measured, a supporting part): how often the picture changes (cuts, fades, sudden camera moves) compared with the rest of the video. A video analysed before fades and camera moves were measured leaves pace out.',
 }
 
 /** Which score model ranks the moments. Switching re-scores every stored moment without the AI, and switching
@@ -75,9 +79,9 @@ const MODEL_TEXT: Record<'v1' | 'v2', string> = {
 function ScoreModel() {
   const qc = useQueryClient()
   const current = useQuery({ queryKey: ['weights'], queryFn: api.weights })
-  const [confirm, setConfirm] = useState<'v1' | 'v2' | null>(null)
+  const [confirm, setConfirm] = useState<Model | null>(null)
   const change = useMutation({
-    mutationFn: (m: 'v1' | 'v2') => api.setScoreModel(m),
+    mutationFn: (m: Model) => api.setScoreModel(m),
     onSuccess: (saved) => {
       qc.setQueryData(['weights'], saved)
       setConfirm(null)
@@ -92,7 +96,7 @@ function ScoreModel() {
     <div className="mb-6 rounded-lg border border-line p-4">
       <p className="label">Score model in use</p>
       <div className="space-y-2">
-        {(['v1', 'v2'] as const).map((m) => (
+        {(['v1', 'v2', 'v3'] as const).map((m) => (
           <label key={m} className="flex items-start gap-2 text-sm">
             <input
               type="radio"
@@ -110,7 +114,7 @@ function ScoreModel() {
       {confirm && (
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button className="btn btn-primary" disabled={change.isPending} onClick={() => change.mutate(confirm)}>
-            {change.isPending ? 'Re-scoring…' : `Use ${confirm === 'v1' ? 'model 1' : 'model 2'} and re-score`}
+            {change.isPending ? 'Re-scoring…' : `Use ${MODEL_NAME[confirm]} and re-score`}
           </button>
           <button className="btn" onClick={() => setConfirm(null)}>Cancel</button>
           <span className="text-xs text-soft">
@@ -123,11 +127,11 @@ function ScoreModel() {
   )
 }
 
-function ScoreWeights({ model }: { model: 'v1' | 'v2' }) {
+function ScoreWeights({ model }: { model: Model }) {
   const qc = useQueryClient()
   const current = useQuery({ queryKey: ['weights'], queryFn: api.weights })
   const [draft, setDraft] = useState<Record<string, number> | null>(null)
-  const set = current.data ? (model === 'v2' ? current.data.v2 : current.data) : null
+  const set = current.data ? (model === 'v1' ? current.data : current.data[model]) : null
 
   useEffect(() => {
     if (set && draft === null) setDraft(toPercent(set.weights))
@@ -137,7 +141,7 @@ function ScoreWeights({ model }: { model: 'v1' | 'v2' }) {
     mutationFn: (w: Record<string, number>) => api.saveWeights(w, model),
     onSuccess: (saved) => {
       qc.setQueryData(['weights'], saved)
-      setDraft(toPercent(model === 'v2' ? saved.v2.weights : saved.weights))
+      setDraft(toPercent(model === 'v1' ? saved.weights : saved[model].weights))
       void qc.invalidateQueries({ queryKey: ['project'] })
       void qc.invalidateQueries({ queryKey: ['moments'] })
     },
@@ -157,6 +161,13 @@ function ScoreWeights({ model }: { model: 'v1' | 'v2' }) {
           payoff” also takes in a check of the transcript. The score is their weighted average, worked out here, so
           changing a weight re-scores every moment at once without asking the AI again. {current.data.note}
         </p>
+      ) : model === 'v3' ? (
+        <p className="mb-4 text-sm text-soft">
+          Model 3's weights were made once from your model 2 weights ({current.data.v3.rule ?? 'each × 0.97, plus pace'}
+          {current.data.v3.made_at ? `, on ${current.data.v3.made_at.slice(0, 10)}` : ''}). Your model 1 and model 2
+          weights are kept exactly as they are. Switching to model 3 measures pace for stored moments from the video
+          signals already saved; nothing is read from the video again and the AI is not asked. {current.data.note}
+        </p>
       ) : (
         <p className="mb-4 text-sm text-soft">
           Model 2's weights were made once from your model 1 weights ({current.data.v2.rule ?? 'each × 0.85, plus the new parts'}
@@ -174,7 +185,7 @@ function ScoreWeights({ model }: { model: 'v1' | 'v2' }) {
               {WEIGHT_LABEL[key] ?? key}
               <span className="block text-[10px] text-faint">
                 {SCORE_SOURCE_LABEL[current.data.source?.[key] ?? 'ai']}
-                {key === 'activity' ? ', supporting' : ''}
+                {key === 'activity' || key === 'pace' ? ', supporting' : ''}
               </span>
             </label>
             <input
@@ -225,14 +236,14 @@ function ScoreWeights({ model }: { model: 'v1' | 'v2' }) {
 }
 
 function ScoreSettings() {
-  const [tab, setTab] = useState<'v1' | 'v2'>('v1')
+  const [tab, setTab] = useState<Model>('v1')
   return (
     <>
       <ScoreModel />
-      <div className="mb-4 flex gap-2">
-        {(['v1', 'v2'] as const).map((m) => (
+      <div className="mb-4 flex flex-wrap gap-2">
+        {(['v1', 'v2', 'v3'] as const).map((m) => (
           <button key={m} className={`btn ${tab === m ? 'btn-primary' : ''}`} onClick={() => setTab(m)}>
-            {m === 'v1' ? 'Model 1 weights' : 'Model 2 weights'}
+            {`Model ${m.slice(1)} weights`}
           </button>
         ))}
       </div>

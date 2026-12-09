@@ -67,7 +67,7 @@ def test_default_weights_cover_every_part_and_sum_to_one():
     assert set(m.DEFAULT_WEIGHTS) == set(m.SCORE_KEYS) == set(SUBSCORES) | set(m.MEASURED)
     assert sum(m.DEFAULT_WEIGHTS.values()) == pytest.approx(1.0)
     # they also describe model 2's parts (payoff, dialogue, activity), so they cover every key of either model
-    assert set(m.SCORE_SOURCE) == set(m.SUBSCORE_MEANING) == set(m.V2_KEYS) and set(m.SCORE_KEYS) <= set(m.V2_KEYS)
+    assert set(m.SCORE_SOURCE) == set(m.SUBSCORE_MEANING) == set(m.V3_KEYS) and set(m.SCORE_KEYS) <= set(m.V2_KEYS) <= set(m.V3_KEYS)
 
 
 def test_viral_score_is_the_weighted_average_of_the_parts_a_moment_has():

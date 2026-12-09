@@ -20,7 +20,10 @@ check of the moments picked; real licensed music; real stream footage.
 Added last, at the owner's request and not yet tested (the owner tests
 them): a clip's own camera (move and zoom) and crossfade or dip-to-black at
 its joins (picture only). Left out on purpose (reasons in TASKS.md): AI frame
-events, scores using the new scene signals, emoji. (First-3-second retention
+events. Score model 3 (with pace) and emoji beside captions were built
+afterwards with the owner's approval; full suite then 701 passed, 3 failed
+(two tests that did not know model 3, one flaky) and fixed; 704 tests in all.
+YouTube Analytics was connected by the owner the same day. (First-3-second retention
 was built on 2026-12-08: the Performance page shows it once analytics is
 connected.)
 

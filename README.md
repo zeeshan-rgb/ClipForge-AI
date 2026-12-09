@@ -229,6 +229,14 @@ Options: `--port 9000`, `--no-browser`, `--data-dir <folder>`.
   It also guesses who is speaking, from mouth movement while words are heard
   (no AI; voices are not recognised), and when two people do not fit in the
   frame together the camera goes to whoever seems to be speaking.
+- **Score model 3** (Settings): model 2 plus "pace", how often the picture
+  changes in a moment compared with the rest of the video. Its weights are
+  made from your model 2 weights; models 1 and 2 are kept as they are, and
+  nothing changes until you choose model 3.
+- **Emoji above the captions** (caption style, off by default): picked by
+  code from a fixed word list when the word is said, drawn as a picture
+  above the line; the words stay exactly as heard. Needs the Noto Emoji
+  pictures in `tools\emoji` (see "Set up on a new machine").
 - **Captions studio** and **Thumbnail studio** pages: the same clip as the
   Clip editor, with only the caption panels, or only the title and thumbnail.
 - **Detected moments** page: the moments found in any project, with their
@@ -255,6 +263,10 @@ FFmpeg. After cloning:
    from github.com/opencv/opencv_zoo (`models/face_detection_yunet`, MIT
    licence). Without it the app still works but keeps the centre of the
    picture instead of following faces.
+8. For emoji above the captions (optional), put Noto Emoji's 128 px pictures
+   in `tools\emoji\` as `emoji_u<code>.png` (github.com/googlefonts/noto-emoji,
+   `2D/png/128`; Apache 2.0). The codes used are the keys of `EMOJI` in
+   `backend/clipforge/caption_emoji.py`. A missing picture is left out.
 
 ## Story mode (your narration)
 
@@ -389,6 +401,7 @@ figures), it saves a checked copy in `data/backups/`.
 | `frontend` | React dashboard (`npm run build` after changing it) |
 | `tools/ffmpeg` | FFmpeg and ffprobe (not in git) |
 | `tools/models` | the YuNet face model (not in git) |
+| `tools/emoji` | Noto Emoji pictures for emoji above captions (not in git) |
 | `data` | database, logs, per-project files (not in git) |
 
 ## Rights

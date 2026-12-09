@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     outreach_interval_seconds: int = 30
 
     fonts_dir: Path = REPO_ROOT / "tools" / "fonts"
+    emoji_dir: Path = REPO_ROOT / "tools" / "emoji"  # Noto Emoji pictures for emoji beside captions
     export_dir: Path | None = None  # finished Shorts are exported here (default: data\exports)
     # OpenCV's YuNet face model (MIT licence), for framing the shot around faces.
     face_model: Path = REPO_ROOT / "tools" / "models" / "face_detection_yunet_2023mar.onnx"

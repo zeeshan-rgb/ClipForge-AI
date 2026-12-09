@@ -129,7 +129,7 @@ function Suggestions({ l, window, metric }: { l: L; window: LearningWindow; metr
           <div key={s.id} className="rounded-lg border border-line p-3">
             <p className="font-medium">
               {s.kind === 'weight'
-                ? `${SCORE_LABEL[s.key] ?? s.key} weight (model ${s.model === 'v2' ? 2 : 1}): ${pct((s.before as Record<string, number>)[s.key])} → ${pct((s.after as Record<string, number>)[s.key])}`
+                ? `${SCORE_LABEL[s.key] ?? s.key} weight (model ${String(s.model ?? 'v1').slice(1)}): ${pct((s.before as Record<string, number>)[s.key])} → ${pct((s.after as Record<string, number>)[s.key])}`
                 : s.change}
             </p>
             <p className="mt-1 text-xs text-soft">{s.evidence.text}</p>

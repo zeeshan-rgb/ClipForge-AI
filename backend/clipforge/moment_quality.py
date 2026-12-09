@@ -14,6 +14,7 @@ AI's part of the score.
 
 from __future__ import annotations
 
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -161,6 +162,27 @@ def activity_score(motion: list[float], hop: float, start: float, end: float) ->
         return 0
     value = 5 + 2.5 * float(np.log2(mean / median))
     return int(max(0, min(10, np.floor(value + 0.5))))
+
+
+PACE_MIN_EVENTS = 3  # a video with fewer picture changes than this has no pace to compare with
+
+
+def pace_score(signals: dict[str, Any], start: float, end: float) -> int | None:
+    """0-10: how often the picture changes in the moment (hard cuts, fades, sudden camera moves) compared with
+    the rest of this video. `r` = (changes in the moment + ½) ÷ (the video's rate × the moment's length + ½);
+    5 + 2.5·log2(r), clamped and rounded half up, like activity (r = 1 → 5). None when the video was analysed
+    before fades and camera moves were measured, or has too few changes to compare with."""
+    if "fades" not in signals or "camera_moves" not in signals:
+        return None
+    duration = float(signals.get("frames") or 0) / float(signals.get("fps") or 1)  # the frames analysed
+    times = [float(c) for c in signals.get("cuts") or []]
+    times += [float(e["start"]) for e in list(signals.get("fades") or []) + list(signals.get("camera_moves") or [])]
+    if duration <= 0 or len(times) < PACE_MIN_EVENTS or end <= start:
+        return None
+    inside = sum(1 for t in times if start <= t < end)
+    expected = len(times) / duration * (end - start)
+    value = 5 + 2.5 * math.log2((inside + 0.5) / (expected + 0.5))
+    return int(max(0, min(10, math.floor(value + 0.5))))
 
 
 def measure(settings: Settings, audio: Path | None, proxy: Path | None, motion: list[float], hop: float,

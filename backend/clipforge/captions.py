@@ -128,6 +128,7 @@ class CaptionStyle(BaseModel):
     profanity_filter: bool = False  # show swear words masked; the word count stays the same
     dim_unsure: bool = False  # draw words the speech model was unsure of fainter
     translated: bool = False  # burn in the clip's stored translation instead of the original words
+    emoji: bool = False  # emoji pictures beside the captions (caption_emoji.py); the words never change
 
     @field_validator("font")
     @classmethod

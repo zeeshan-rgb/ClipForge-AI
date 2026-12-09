@@ -492,6 +492,22 @@ function Editor({ project, clips, clipId, view }: { project: Project; clips: Cli
                 listen and reject the clip if they are wrong.
               </div>
             )}
+            {caps.emoji && (
+              <p className="mt-3 text-xs leading-relaxed text-soft">
+                Emoji above the captions:{' '}
+                {caps.emoji.shown.length
+                  ? caps.emoji.shown
+                      .map((e) => `${String.fromCodePoint(parseInt(e.code, 16))} at ${clock(e.start)} (“${e.word}”)`)
+                      .join(', ')
+                  : 'none — no word on the emoji list was said'}
+                .{' '}
+                {caps.emoji.missing.length > 0 && (
+                  <span className="text-bad">
+                    {caps.emoji.missing.length} picture(s) missing from tools\emoji, so left out.
+                  </span>
+                )}
+              </p>
+            )}
           </Section>
         )}
       </div>

@@ -111,6 +111,7 @@ export const SCORE_LABEL: Record<string, string> = {
   payoff: 'Payoff',
   dialogue: 'Dialogue',
   activity: 'Activity',
+  pace: 'Pace',
 }
 
 export const SCORE_SOURCE_LABEL: Record<string, string> = {

@@ -685,7 +685,7 @@ including what was left out and why, is in [TASKS.md](TASKS.md).
 | 11.9 YouTube Shorts optimisation | Done: server-side Shorts checklist enforced by upload and publish, edited text sent to uploaded videos; 23 tests |
 | 11.1 Advanced viral intelligence | Done: 4 new categories, hook score, measured sound and picture quality, transcript context check, flags, movement-burst candidates, duplicates by words; 22 tests; live on two openly licensed videos |
 | 11.2 Scene understanding | Done in part: face tracks, people over time, fades and sudden camera moves, all measured; a speaker guess from mouth movement that the camera follows when two people do not fit; no AI frame events; 8 tests |
-| 11.3 Caption intelligence | Done: Podcast and Storytelling presets, swear-word mask, key words, dimmed unsure words, consented translation track; 6 tests |
+| 11.3 Caption intelligence | Done: Podcast and Storytelling presets, swear-word mask, key words, dimmed unsure words, consented translation track; emoji above captions (owner-approved, from a fixed list); 6 + 4 tests |
 | 11.4 Title, description and thumbnail studio | Done: ranked real frames, owner's design at two sizes, sent to YouTube on request, names and numbers checked in titles; 8 tests |
 | 11.5 Manual clip editor | Done in part: bounds checked by Smart Duration with a recorded override, word fixes keeping timing, per-clip caption style and music level, revisions and exact restore, edits kept through a re-cut; per-clip camera and join transitions added afterwards, untested (the owner tests them); 5 tests |
 | 11.6 Creator brand kit | Done: profiles, logo watermark placed clear of faces and text, title tone; 6 tests |

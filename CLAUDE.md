@@ -84,6 +84,9 @@ Run from the repository root (`D:\ClipForge-AI`).
 - **The moment score is an estimate, never a prediction.** Every part shows
   whether the AI estimated it or code measured it; never word it as
   predicting views or virality, and never change weights without the owner.
+  A new part goes in a new model made from the owner's weights (v2 from v1,
+  v3 from v2: "pace", approved 2026-12-09); the owner chooses the model, and
+  the older models' weights are never rewritten.
 - **Credit lines are written by code, never by the AI.** The creator credit
   and original link, the music credit, part numbers and #Shorts are added
   after the AI answers (`metadata.py`); links from the AI are removed.
@@ -99,7 +102,9 @@ Run from the repository root (`D:\ClipForge-AI`).
   page and says which Short goes up. Tests reach Google only through the
   `fake_google` stand-in; `no_real_google` blocks everything else.
 - **Captions show what was heard.** Never correct, add or drop a word; flag
-  unsure ones.
+  unsure ones. Emoji (owner-approved 2026-12-09, off by default) are pictures
+  drawn above the line by `caption_emoji.py`, chosen by code from a fixed word
+  list, never by the AI and never in place of a word.
 - **Captions sit at 60% down and inside the centre 740 px** (owner's choice,
   2026-11-17), clear of YouTube's right-hand buttons and the title below 78%.
   These limits live in `captions.py` (`RIGHT_BUTTONS`, `SAFE_WIDTH`,

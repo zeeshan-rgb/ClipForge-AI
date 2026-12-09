@@ -281,6 +281,11 @@ export function CaptionStyleForm({
                   onChange={(e) => onChange({ ...value, translated: e.target.checked })} />
                 Use translated captions where a clip has a translation
               </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input type="checkbox" className="accent-accent" checked={!!value.emoji}
+                  onChange={(e) => onChange({ ...value, emoji: e.target.checked })} />
+                Emoji above the captions (from a fixed word list, e.g. “money” 💰; the words stay as heard)
+              </label>
             </div>
           </Row>
         </fieldset>
