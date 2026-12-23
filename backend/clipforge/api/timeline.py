@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .. import timeline as tlm
+from ..clip_edits import CROP_LAYOUTS
 from ..context import AppContext, get_ctx
 from ..models import ClipRevision
 from .edits import AROUND, _ai, _load, _words
@@ -36,17 +37,28 @@ def _current(clip) -> tlm.Timeline:
     return tlm.from_clip(clip.segments, clip.edits)
 
 
+def _notes(clip, tl: tlm.Timeline) -> list[str]:
+    """Settings that are kept but do nothing as the clip is framed now, so none is ignored silently."""
+    layout = (clip.framing or {}).get("layout")
+    cams = [tl.video.camera, *(p.camera for p in tl.video.items)]
+    if layout and layout not in CROP_LAYOUTS and any(c and (c.x or c.y or c.zoom != 1.0) for c in cams):
+        return [f"Moving or zooming the camera has no effect in the “{layout}” layout; it works in: "
+                + ", ".join(CROP_LAYOUTS) + "."]
+    return []
+
+
 def _view(clip) -> dict:
     tl = _current(clip)
     return {"timeline": tl.model_dump(), "segments": tlm.segments(tl), "duration": clip.duration,
             "can_undo": tlm.can_undo(clip.timeline), "can_redo": tlm.can_redo(clip.timeline),
-            "operations": list(tlm.OP_NAMES)}
+            "operations": list(tlm.OP_NAMES), "notes": _notes(clip, tl)}
 
 
 def _write(s, project, clip, doc: dict) -> None:
     layer, segs = tlm.to_layer(doc, clip.edits, _ai(clip))
     clip.edits, clip.segments = layer, segs
-    clip.start, clip.end, clip.duration = segs[0][0], segs[-1][1], round(sum(b - a for a, b in segs), 3)
+    clip.start, clip.end = min(a for a, _ in segs), max(b for _, b in segs)
+    clip.duration = round(sum(b - a for a, b in segs), 3)
     project.status, project.status_detail = "processing", None
 
 

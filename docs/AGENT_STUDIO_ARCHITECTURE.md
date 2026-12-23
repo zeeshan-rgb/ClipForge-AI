@@ -1,6 +1,6 @@
 # Agent Studio: architecture and stages
 
-Status: **D1 approved 2026-12-23; stage A1 built (section 10).** D2–D5 are still open.
+Status: **D1 approved 2026-12-23; stages A1 and A2 built (section 10).** D2–D5 are still open.
 Originally written as a proposal on 2026-12-23, from an audit of the code at commit 34c2002 plus the Gemini API
 changes of 2026-12-09.
 
@@ -122,7 +122,8 @@ One JSON document per clip, versioned. The A1 shape, as built:
 }
 ```
 
-Later stages add per-piece camera and transitions, text, music choice and other tracks.
+Since A2, a piece may also hold its own `camera` and `transition_in` (the join before it), and pieces play in track
+order. Later stages add text, music choice and other tracks.
 
 - **Operations.** These are built in A1, and every one maps to something the renderer already does:
   - `ADD_CLIP`, `TRIM_CLIP`, `SPLIT_CLIP`, `REMOVE_CLIP` and `MOVE_CLIP`: source ranges on the video track.
@@ -136,7 +137,7 @@ Later stages add per-piece camera and transitions, text, music choice and other 
   only) and more text animations.
 - **Validation** happens before an operation is applied:
   - the operation is known;
-  - its ranges are inside the source, and it adds no overlap on the video track;
+  - its ranges are inside the source (the same footage may play twice, as in a teaser);
   - its total length is within the Shorts limit;
   - it changes no caption words;
   - any track it uses passes `licence_problems`.
@@ -252,8 +253,33 @@ failures and retries.
   tests pass (24).
   Full suite: 732 passed, 2 failed with out-of-memory errors in framing (this PC), and both passed on rerun;
   734 tests in all.
-- **Not done in A1, by design:**
-  - pieces out of source order;
-  - camera or transition per piece;
-  - text, effects, colour and keyframes;
-  - the Director (A3) and the page (A4).
+- **Not done in A1, by design:** pieces out of source order and settings per piece (both came in A2); text,
+  effects, colour and keyframes; the Director (A3) and the page (A4).
+
+### A2 — pieces in any order, a transition per join, a camera per piece (built 2026-12-23)
+
+- **Order.** `ADD_CLIP` takes a position (`at`), and `MOVE_CLIP` works in any order. The same footage may play twice.
+  The overlap and order refusals of A1 are gone. The cut and render already played ranges in any order (cold opens
+  use this).
+- **Transition per join.** `SET_TRANSITION` with an `id` sets the join before that piece. `render_framed` takes one
+  transition per join.
+- **Camera per piece.** `SET_CAMERA` with an `id` sets x, y and zoom for that piece only (`FramePlan.manual_spans`).
+  The push-in stays for the whole clip.
+- **Storage.** The clip's edit layer gained `joins` and `range_cameras`, inside the existing JSON. No new column.
+- **Fixed on the way:**
+  - without captions, title and hook text used every word between the clip's first and last second; it now uses only
+    the words in the pieces;
+  - restoring a revision with pieces out of order set the start after the end;
+  - a save in the manual editor that moves no edge now keeps the pieces' own cameras and transitions.
+- **Gate (passed).** In `tests/test_timeline.py`, a Short of three pieces out of order (dip, then crossfade, one
+  piece with its own camera) passed QC, and its captions matched the words of each piece, timed inside it. Colour
+  blocks measured the play order and each join.
+- **Real footage.** Tears of Steel, three pieces (392–400 s, 358–361 s, 376–382 s): QC passed at 76, all 10 caption
+  words matched, and the dip and the crossfade were checked by eye on the frames. The camera per piece was **not**
+  visible there, because the clip uses the stacked layout.
+- **Full suite:** 743 passed, none failed.
+- **Known limits:**
+  - a moved or zoomed camera works only in the full and reaction layouts, as in the manual editor; the API now says
+    so in `notes`;
+  - moving an edge in the manual editor starts the timeline again;
+  - "Suggest hooks" still sees the words around the whole stretch from first to last piece when it proposes edges.

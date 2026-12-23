@@ -1,4 +1,4 @@
-"""Agent Studio timeline (stage A1): one clip's edits as a versioned document of typed operations. No AI.
+"""Agent Studio timeline (stages A1 and A2): one clip's edits as a versioned document of typed operations. No AI.
 
 The timeline is the shared editing state that agents (and the owner) change. They change it only through the
 operations below; every batch is checked before anything is applied, a refused operation is reported with its
@@ -8,9 +8,11 @@ The renderer never reads the agents: `to_layer` turns the timeline into the clip
 segments, so a timeline renders through exactly the same cut, music, framing, caption, render and quality-check
 code as a clip made today. The source video is never written to.
 
-A1 limits (lifted in later stages, see docs/AGENT_STUDIO_ARCHITECTURE.md):
-- one video track, its pieces in source order without overlaps (reordering needs renderer work: A2);
-- camera and transition apply to the whole clip, as in the manual editor (per-piece: A2);
+Pieces play in track order, which need not be the video's order, and the same footage may play twice (a teaser).
+A piece can have its own camera, and its own transition from the piece before it; otherwise the track's apply.
+
+Limits (lifted in later stages, see docs/AGENT_STUDIO_ARCHITECTURE.md):
+- one video track; push-in is for the whole clip, not one piece;
 - no text, effect, colour or keyframe operations yet.
 There is no operation that changes a caption word: captions show what was heard.
 """
@@ -39,6 +41,15 @@ class Piece(Strict):
     id: str = Field(min_length=1, max_length=20)
     src_in: float = Field(ge=0)
     src_out: float = Field(gt=0)
+    camera: ed.Camera | None = None  # None: the track's camera
+    transition_in: str | None = None  # how this piece starts after the one before it; None: the track's transition
+
+    @field_validator("transition_in")
+    @classmethod
+    def _known(cls, v: str | None) -> str | None:
+        if v is not None and v not in ed.TRANSITIONS:
+            raise ValueError(f"The transition must be one of: {', '.join(ed.TRANSITIONS)}")
+        return v
 
 
 class VideoTrack(Strict):
@@ -85,6 +96,7 @@ class AddClip(Strict):
     op: Literal["ADD_CLIP"]
     src_in: float = Field(ge=0)
     src_out: float = Field(gt=0)
+    at: int | None = Field(default=None, ge=0)  # position on the track; None: at the end
 
 
 class TrimClip(Strict):
@@ -113,12 +125,14 @@ class MoveClip(Strict):
 
 class SetCamera(Strict):
     op: Literal["SET_CAMERA"]
-    camera: ed.Camera | None  # None: the planned camera
+    camera: ed.Camera | None  # None: the planned camera (or, for one piece, the track's)
+    id: str | None = None  # one piece; None: the whole clip
 
 
 class SetTransition(Strict):
     op: Literal["SET_TRANSITION"]
-    kind: str
+    kind: str | None  # None (one piece only): the track's transition
+    id: str | None = None  # the join before this piece; None: every join without its own
 
 
 class SetCaptionStyle(Strict):
@@ -188,24 +202,15 @@ def _check_piece(p: Piece, total: float | None) -> None:
         raise Refused(f"Piece {p.id} goes past the end of the video ({total:.1f} s)")
 
 
-def _check_order(tl: Timeline) -> None:
-    items = tl.video.items
-    for a, b in zip(items, items[1:]):
-        if b.src_in < a.src_out - JOIN:
-            if b.src_out <= a.src_in + JOIN:
-                raise Refused(f"Piece {b.id} comes before piece {a.id} in the video; playing pieces out of "
-                              "order comes in a later stage (A2)")
-            raise Refused(f"Pieces {a.id} and {b.id} overlap")
-
-
 def apply_op(tl: Timeline, op: Op, total: float | None) -> None:
     """Change `tl` in place, or raise Refused (the caller works on a copy)."""
     v = tl.video
     if isinstance(op, AddClip):
         p = Piece(id=_new_id(tl), src_in=round(op.src_in, 3), src_out=round(op.src_out, 3))
         _check_piece(p, total)
-        v.items.append(p)
-        v.items.sort(key=lambda x: x.src_in)
+        if op.at is not None and op.at > len(v.items):
+            raise Refused(f"Position {op.at} is past the end of the track ({len(v.items)} pieces)")
+        v.items.insert(len(v.items) if op.at is None else op.at, p)
     elif isinstance(op, TrimClip):
         if op.src_in is None and op.src_out is None:
             raise Refused("TRIM_CLIP needs a new src_in, a new src_out, or both")
@@ -219,7 +224,7 @@ def apply_op(tl: Timeline, op: Op, total: float | None) -> None:
         i, p = _piece(tl, op.id)
         if not p.src_in + MIN_PIECE <= op.at <= p.src_out - MIN_PIECE:
             raise Refused(f"The split at {op.at:.2f} s must be inside piece {p.id}, at least {MIN_PIECE} s from its ends")
-        tail = Piece(id=_new_id(tl), src_in=round(op.at, 3), src_out=p.src_out)
+        tail = Piece(id=_new_id(tl), src_in=round(op.at, 3), src_out=p.src_out, camera=p.camera)
         p.src_out = round(op.at, 3)
         v.items.insert(i + 1, tail)
     elif isinstance(op, RemoveClip):
@@ -232,11 +237,25 @@ def apply_op(tl: Timeline, op: Op, total: float | None) -> None:
         del v.items[i]
         v.items.insert(op.to, p)
     elif isinstance(op, SetCamera):
-        v.camera = op.camera
+        if op.id is None:
+            v.camera = op.camera
+        else:
+            _i, p = _piece(tl, op.id)
+            if op.camera is not None and op.camera.push_in is not None:
+                raise Refused("The push-in is for the whole clip: set it with SET_CAMERA without an id")
+            p.camera = op.camera
     elif isinstance(op, SetTransition):
-        if op.kind not in ed.TRANSITIONS:
+        if op.kind is not None and op.kind not in ed.TRANSITIONS:
             raise Refused(f"The transition must be one of: {', '.join(ed.TRANSITIONS)}")
-        v.transition = op.kind
+        if op.id is None:
+            if op.kind is None:
+                raise Refused("Say which transition: " + ", ".join(ed.TRANSITIONS))
+            v.transition = op.kind
+        else:
+            i, p = _piece(tl, op.id)
+            if i == 0 and op.kind is not None:
+                raise Refused(f"Piece {p.id} opens the clip, so there is no join before it")
+            p.transition_in = op.kind
     elif isinstance(op, SetCaptionStyle):
         from .captions import CaptionStyle
 
@@ -247,27 +266,42 @@ def apply_op(tl: Timeline, op: Op, total: float | None) -> None:
                           + (_first_error(e) if isinstance(e, ValidationError) else str(e))) from None
     elif isinstance(op, SetMusicLevel):
         tl.music_gap_db = op.gap_db
-    _check_order(tl)
+
+
+def _ranges(tl: Timeline) -> list[dict]:
+    """What the renderer plays, in order: source range, its own camera (or None), and the transition into it.
+
+    Pieces that play straight on from the one before (touching, same camera, no transition of their own) are one
+    range, so splitting a piece changes nothing until a piece is changed."""
+    out: list[dict] = []
+    for n, p in enumerate(tl.video.items):
+        prev = out[-1] if out else None
+        if prev is not None and abs(p.src_in - prev["b"]) <= JOIN and p.camera == prev["camera"] and p.transition_in is None:
+            prev["b"] = p.src_out
+            continue
+        out.append({"a": p.src_in, "b": p.src_out, "camera": p.camera,
+                    "join": (p.transition_in or tl.video.transition) if n else None})
+    return out
 
 
 def segments(tl: Timeline) -> list[list[float]]:
-    """The ranges the renderer plays, in order; pieces that touch play as one range."""
-    out: list[list[float]] = []
-    for p in tl.video.items:
-        if out and abs(p.src_in - out[-1][1]) <= JOIN:
-            out[-1][1] = p.src_out
-        else:
-            out.append([p.src_in, p.src_out])
-    return [[round(a, 3), round(b, 3)] for a, b in out]
+    """The source ranges the renderer plays, in order."""
+    return [[round(r["a"], 3), round(r["b"], 3)] for r in _ranges(tl)]
 
 
 def edge_problems(tl: Timeline, words: list[dict]) -> list[str]:
     """Pieces that start or end inside a spoken word (the Smart Duration rule). The owner may cut anyway."""
     problems = []
-    for a, b in segments(tl):
+    segs = segments(tl)
+    for n, (a, b) in enumerate(segs):
+        edges = []  # where the sound plays straight on into the next piece, no word is cut
+        if n == 0 or abs(segs[n - 1][1] - a) > JOIN:
+            edges.append((a, "starts"))
+        if n == len(segs) - 1 or abs(segs[n + 1][0] - b) > JOIN:
+            edges.append((b, "ends"))
         for w in words:
             s, e = float(w["s"]), float(w["e"])
-            for edge, name in ((a, "starts"), (b, "ends")):
+            for edge, name in edges:
                 if s + ed.EDGE < edge < e - ed.EDGE:
                     problems.append(f"A piece {name} inside the word “{w['w']}” ({s:.2f}–{e:.2f} s).")
     return problems
@@ -315,18 +349,30 @@ def from_clip(clip_segments: list, edits: dict | None) -> Timeline:
     if layer is not None:
         tl.video.camera, tl.video.transition = layer.camera, layer.transition
         tl.caption_style, tl.music_gap_db = layer.caption_style, layer.music_gap_db
+        n = len(tl.video.items)
+        if layer.range_cameras and len(layer.range_cameras) == n:
+            for p, cam in zip(tl.video.items, layer.range_cameras):
+                p.camera = cam
+        if layer.joins and len(layer.joins) == n - 1:
+            for p, kind in zip(tl.video.items[1:], layer.joins):
+                p.transition_in = None if kind == layer.transition else kind
     return tl
 
 
 def to_layer(doc: dict | Timeline, edits: dict | None, ai: dict) -> tuple[dict, list[list[float]]]:
     """(the clip's edit layer, its segments) for this timeline. The owner's caption word fixes are kept."""
     tl = doc if isinstance(doc, Timeline) else Timeline(**doc)
-    segs = segments(tl)
+    ranges = _ranges(tl)
+    segs = [[round(r["a"], 3), round(r["b"], 3)] for r in ranges]
+    joins = [r["join"] for r in ranges[1:]]
+    cameras = [r["camera"] for r in ranges]
     old, _bad = ed.parse(edits)
-    layer = ed.EditLayer(start=segs[0][0], end=segs[-1][1], words=old.words if old else {},
+    layer = ed.EditLayer(start=min(a for a, _ in segs), end=max(b for _, b in segs), words=old.words if old else {},
                          cut_anyway=old.cut_anyway if old else [], ai=ai,
                          caption_style=tl.caption_style, music_gap_db=tl.music_gap_db,
-                         camera=tl.video.camera, transition=tl.video.transition)
+                         camera=tl.video.camera, transition=tl.video.transition,
+                         joins=joins if any(j != tl.video.transition for j in joins) else None,
+                         range_cameras=cameras if any(c is not None for c in cameras) else None)
     return {**layer.model_dump(), "timeline": True}, segs
 
 

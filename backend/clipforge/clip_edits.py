@@ -41,6 +41,17 @@ class EditLayer(BaseModel):
     music_gap_db: int | None = Field(default=None, ge=6, le=30)  # how far the music sits under speech, this clip only
     camera: Camera | None = None  # the owner's camera (full screen and reaction layouts)
     transition: str = "cut"  # what the picture does where two kept ranges meet: cut, crossfade or dip to black
+    # Agent Studio (A2): one transition per join (the join before range i+1), and a camera per range (None: the
+    # clip's camera). Both are None for clips made outside Agent Studio.
+    joins: list[str] | None = None
+    range_cameras: list[Camera | None] | None = None
+
+    @field_validator("joins")
+    @classmethod
+    def _known_joins(cls, v: list[str] | None) -> list[str] | None:
+        if v is not None and any(j not in TRANSITIONS for j in v):
+            raise ValueError(f"Each transition must be one of: {', '.join(TRANSITIONS)}")
+        return v
 
     @field_validator("transition")
     @classmethod
@@ -77,25 +88,48 @@ def style_for(edits: dict | None, project_style):
     return CaptionStyle(**layer.caption_style) if layer and layer.caption_style else project_style
 
 
-def apply_camera(plan, edits: dict | None):
-    """The framing plan with the owner's camera on top, or the plan as it is."""
+def apply_camera(plan, edits: dict | None, segments: list | None = None):
+    """The framing plan with the owner's camera on top, or the plan as it is.
+
+    With `segments`, a camera set on one range (Agent Studio) applies to that range only."""
     import dataclasses
 
     layer, _bad = parse(edits)
     cam = layer.camera if layer else None
-    if cam is None:
-        return plan
     changes: dict[str, Any] = {}
-    if cam.push_in is not None:
-        changes["zoom"] = cam.push_in
-    if plan.layout in CROP_LAYOUTS:
-        changes["manual_offset"], changes["manual_zoom"] = [cam.x, cam.y], cam.zoom
+    if cam is not None:
+        if cam.push_in is not None:
+            changes["zoom"] = cam.push_in
+        if plan.layout in CROP_LAYOUTS:
+            changes["manual_offset"], changes["manual_zoom"] = [cam.x, cam.y], cam.zoom
+    if segments is not None and plan.layout in CROP_LAYOUTS:
+        spans = camera_spans(edits, segments)
+        if spans:
+            changes["manual_spans"] = spans
     return dataclasses.replace(plan, **changes) if changes else plan
 
 
-def transition_for(edits: dict | None) -> str:
+def transition_for(edits: dict | None, ranges: int | None = None) -> str | list[str]:
+    """The clip's transition, or (Agent Studio) one per join when `ranges` is given and the layer has them."""
     layer, _bad = parse(edits)
-    return layer.transition if layer else "cut"
+    if layer is None:
+        return "cut"
+    if layer.joins is not None and ranges is not None and len(layer.joins) == max(ranges - 1, 0):
+        return list(layer.joins)
+    return layer.transition
+
+
+def camera_spans(edits: dict | None, segments: list) -> list[list[float]]:
+    """(Agent Studio) [t0, t1, x, y, zoom] on the clip's clock for each range with its own camera."""
+    layer, _bad = parse(edits)
+    if layer is None or not layer.range_cameras or len(layer.range_cameras) != len(segments):
+        return []
+    spans, t = [], 0.0
+    for (a, b), cam in zip(segments, layer.range_cameras):
+        if cam is not None:
+            spans.append([round(t, 3), round(t + b - a, 3), cam.x, cam.y, cam.zoom])
+        t += b - a
+    return spans
 
 
 def gap_for(edits: dict | None, project_gap: int) -> int:

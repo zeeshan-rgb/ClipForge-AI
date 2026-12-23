@@ -1,9 +1,9 @@
 # ClipForge AI — Project status
 
-Updated 2026-12-23: Agent Studio stage A1 built; Phase 11 (Creator Studio) finished 2026-12-09. Detail for each phase is in
+Updated 2026-12-23: Agent Studio stages A1 and A2 built; Phase 11 (Creator Studio) finished 2026-12-09. Detail for each phase is in
 [ROADMAP.md](ROADMAP.md); feature items are in [TASKS.md](TASKS.md).
 
-## 2026-12-23: Agent Studio, stage A1
+## 2026-12-23: Agent Studio, stages A1 and A2
 
 The owner asked for an Agent Studio (several agents building one shared,
 versioned timeline). The design is in
@@ -17,7 +17,12 @@ clip edit path. The gate passed: a hand-written timeline rendered frame for
 frame the same as the same clip made by the manual editor. 30 new tests. Full suite 732
 passed, 2 failed out of memory and passed on rerun; 734 tests in all.
 
-**Not built yet:** pieces in any order (A2), the Director (A3), the page (A4).
+**A2 built:** pieces in any order, a transition for each join and a camera
+for each piece. The gate passed: three pieces out of order rendered, passed
+QC and kept their captions right, on a test video and on Tears of Steel.
+Full suite 743 passed.
+
+**Not built yet:** the Director (A3), the page (A4).
 
 **Also on 2026-12-09:** the AI can now run through a Gemini API key, with a
 list of fallback models and a time limit per request. Antigravity's quota had

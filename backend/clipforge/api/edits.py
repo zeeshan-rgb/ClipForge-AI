@@ -85,7 +85,8 @@ def _validate(s, project: Project, clip: Clip, start: float, end: float) -> dict
 def _apply(s, project: Project, clip: Clip, layer: dict | None, segments: list, kind: str, note: str | None) -> None:
     clip.edits, clip.segments = layer, segments
     clip.timeline = None  # a manual-editor change: the Agent Studio timeline starts again from this cut
-    clip.start, clip.end, clip.duration = segments[0][0], segments[-1][1], ed.length(segments)
+    clip.start, clip.end = min(a for a, _ in segments), max(b for _, b in segments)  # pieces may play in any order
+    clip.duration = ed.length(segments)
     s.add(ClipRevision(clip_id=clip.id, kind=kind, edits=layer, segments=segments, note=note))
     project.status, project.status_detail = "processing", None
 
@@ -137,6 +138,10 @@ def save_edits(project_id: int, clip_id: int, body: EditBody, ctx: AppContext = 
                                  cut_anyway=check["problems"] if body.cut_anyway else kept, ai=_ai(clip),
                                  caption_style=body.caption_style, music_gap_db=body.music_gap_db,
                                  camera=body.camera, transition=body.transition)
+            if before is not None and not moved:  # same pieces: what Agent Studio set on them stays
+                layer.range_cameras = before.range_cameras
+                if body.transition == before.transition:
+                    layer.joins = before.joins
         except ValueError as e:
             lines = [ln.strip() for ln in str(e).splitlines() if ln.strip()]
             raise HTTPException(422, next((ln.removeprefix("Value error, ") for ln in lines if ln.startswith(("Value error", "Input"))),

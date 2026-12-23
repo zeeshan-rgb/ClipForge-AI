@@ -617,6 +617,14 @@ class FramePlan:
     # zoom on top of the planned crop. Used by the layouts that crop one picture (full screen, follow, reaction).
     manual_offset: list[float] = field(default_factory=lambda: [0.0, 0.0])
     manual_zoom: float = 1.0
+    # Agent Studio (A2): [t0, t1, x, y, zoom] on the clip's clock: inside a span, its camera replaces the one above
+    manual_spans: list[list[float]] = field(default_factory=list)
+
+    def manual_at(self, t: float) -> tuple[float, float, float]:
+        for t0, t1, x, y, z in self.manual_spans:
+            if t0 - 1e-4 <= t < t1 - 1e-4:  # a frame on the boundary belongs to the piece it opens
+                return x, y, z
+        return self.manual_offset[0], self.manual_offset[1], self.manual_zoom
 
     def cam_hidden(self, t: float) -> bool:
         return any(a <= t < b for a, b in self.cam_off)
@@ -637,14 +645,15 @@ class FramePlan:
 
     def _vertical_crop(self, t: float, base: float = 1.0) -> Box:
         W, H = self.src_w, self.src_h
-        z = base * self.manual_zoom * self.zoom_factor(t)
+        mx, my, mz = self.manual_at(t)
+        z = base * mz * self.zoom_factor(t)
         h = H / z
         w = h * 9 / 16
         if w > W:  # a source already narrower than 9:16
             w = W / z
             h = min(H, w * 16 / 9)
         x, y = self.point(t)
-        x, y = x + self.manual_offset[0] * W, y + self.manual_offset[1] * H
+        x, y = x + mx * W, y + my * H
         return Box(x - w / 2, y - h / 2, w, h).inside(W, H)
 
     def regions(self, t: float) -> list[tuple[Box, Box, str]]:
@@ -711,7 +720,8 @@ class FramePlan:
         return {"layout": self.layout, "src": [self.src_w, self.src_h], "path": self.path,
                 "facecam": self.facecam.to_list() if self.facecam else None,
                 "anchor": self.anchor, "zoom": self.zoom, "follow": self.follow, "cam_off": self.cam_off,
-                "manual_offset": self.manual_offset, "manual_zoom": self.manual_zoom}
+                "manual_offset": self.manual_offset, "manual_zoom": self.manual_zoom,
+                "manual_spans": self.manual_spans}
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> "FramePlan":
@@ -720,7 +730,8 @@ class FramePlan:
                          zoom=bool(d.get("zoom", True)), follow=bool(d.get("follow", False)),
                          cam_off=[list(map(float, x)) for x in d.get("cam_off") or []],
                          manual_offset=[float(v) for v in (d.get("manual_offset") or [0.0, 0.0])[:2]],
-                         manual_zoom=float(d.get("manual_zoom") or 1.0))
+                         manual_zoom=float(d.get("manual_zoom") or 1.0),
+                         manual_spans=[[float(v) for v in x] for x in d.get("manual_spans") or []])
 
 
 def stacked_regions(W: float, H: float, cam: Box | None) -> list[tuple[Box, Box, str]]:

@@ -713,7 +713,8 @@ def _clips(ctx: StageContext) -> dict:
             doc = timeline_mod.state(timeline_state)["doc"] if edits.get("timeline") else None
             if doc:  # an Agent Studio timeline keeps its exact pieces (they need not follow the AI's ranges)
                 segments = timeline_mod.segments(timeline_mod.Timeline(**doc))
-                start, end, length = segments[0][0], segments[-1][1], edits_mod.length(segments)
+                start, end = min(a for a, _ in segments), max(b for _, b in segments)
+                length = edits_mod.length(segments)
             elif layer is not None:
                 segments = edits_mod.segments_for(segments, layer.start, layer.end)
                 start, end, length = segments[0][0], segments[-1][1], edits_mod.length(segments)
@@ -1136,7 +1137,7 @@ def _render_clip(ctx: StageContext, c: dict, words: list, tracks: dict, options:
         render_framed(ctx.settings, video, dest, segments, draw, size, ass_path,
                       width=width, fps=fps, has_audio=has_audio, music=spec, audio_channels=channels, final=final,
                       gain_db=gain, peak_limit=limit, check=ctx.check, on_progress=on_progress, voice=voice,
-                      transition=edits_mod.transition_for(c.get("edits")))
+                      transition=edits_mod.transition_for(c.get("edits"), len(segments)))
         if loudness is not None:
             # AAC can push a dense, loud mix up to 2 dB over the limiter's ceiling. If the encoded file
             # peaks too high, encode its sound again with the ceiling lowered by the overshoot.
@@ -1178,7 +1179,7 @@ def _overlays(settings, project_id: int, c: dict, words: list, options: ProjectO
     layer, _unreadable = edits_mod.parse(c.get("edits"))
     words, edited_words = edits_mod.apply_words(words, layer.words if layer else None)  # the owner's word fixes
     plan, samples = _clip_plan(settings, project_id, c["framing"], W, H)
-    plan = edits_mod.apply_camera(plan, c.get("edits"))  # 11.5: the owner's camera, if any
+    plan = edits_mod.apply_camera(plan, c.get("edits"), [list(x) for x in segments])  # the owner's camera
     style_in = edits_mod.style_for(c.get("edits"), options.caption_style)  # 11.5: a clip's own style
     style = style_in.resolve()
     label_text = part_label_text(c["part"], c["parts"]) if options.part_labels else ""
@@ -1430,8 +1431,7 @@ def _write_text(ctx: StageContext) -> dict:
             md.ClipText(
                 id=c.id, category=c.category, reason=(moments.get(c.moment_id).reason if moments.get(c.moment_id) else None),
                 said=" ".join(ln["text"] for ln in (c.captions or {}).get("lines") or []) or " ".join(
-                    w["w"] for w in _words(s, ctx.project_id) if c.start is not None
-                    and c.start <= float(w["s"]) <= (c.end or 0)),
+                    w.text for w in clip_words(_words(s, ctx.project_id), [list(x) for x in c.segments or []])),
                 duration=float(c.duration or 0), part=c.part or 1, parts=c.parts or 1,
             )
             for c in rows
@@ -1513,7 +1513,7 @@ def _suggest_hooks(ctx: StageContext) -> dict:
                 continue
             m = moments.get(c.moment_id)
             said = " ".join(ln["text"] for ln in (c.captions or {}).get("lines") or []) or " ".join(
-                w.t for w in words if c.start <= w.s <= c.end)
+                w.t for a, b in (c.segments or [[c.start, c.end]]) for w in words if a <= w.s <= b)
             clips.append(hooks_mod.HookClip(
                 id=c.id, category=c.category, reason=m.reason if m else None, said=said,
                 duration=float(c.duration or (c.end - c.start)), words=hooks_mod.number_words(words, c.start, c.end),
