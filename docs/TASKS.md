@@ -492,3 +492,12 @@ under 30 setting combinations checked against real word timings.
       card, and as a learning figure. Tested against the stand-in API.
 - [x] **Why the subscriber total is missing**: shown under Channel (not
       connected or expired, hidden by the channel, or no channel).
+
+## Agent Studio (requested 2026-12-23; design: [AGENT_STUDIO_ARCHITECTURE.md](AGENT_STUDIO_ARCHITECTURE.md))
+
+- [x] **A1, A2 — timeline**: checked operations, undo and redo, pieces in any order, a join and camera per piece.
+- [x] **A3 — Director**: one AI request turns an instruction into a proposed edit, which the owner applies.
+- [x] **A4 — Agent Studio page**: plan, timeline editing, draft preview, agent cards from the real job stages.
+- [x] **A5 — one instruction to a finished Short**: rendered, checked and measured; waits for the owner's approval.
+- [x] **A6 — moving zooms, effects, animated text**, and five ways for captions to come in.
+- [ ] **Colour changes**, wide and square output: wait for the owner's decision (D4, D3).

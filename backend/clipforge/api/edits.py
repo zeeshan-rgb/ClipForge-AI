@@ -139,7 +139,8 @@ def save_edits(project_id: int, clip_id: int, body: EditBody, ctx: AppContext = 
                                  caption_style=body.caption_style, music_gap_db=body.music_gap_db,
                                  camera=body.camera, transition=body.transition)
             if before is not None and not moved:  # same pieces: what Agent Studio set on them stays
-                layer.range_cameras = before.range_cameras
+                layer.range_cameras, layer.range_moves = before.range_cameras, before.range_moves
+                layer.effects, layer.texts = before.effects, before.texts
                 if body.transition == before.transition:
                     layer.joins = before.joins
         except ValueError as e:

@@ -77,6 +77,7 @@ class AgyReasoner:
             Path(settings.agy_home).mkdir(parents=True, exist_ok=True)
             self._run_kw = {"env": agy_env(Path(settings.agy_home))}
         self.name = f"agy:{self._models[0]}"
+        self.last_usage: dict[str, Any] | None = None  # what the last answered ask_json took
 
     def ask_json(
         self,
@@ -117,6 +118,7 @@ class AgyReasoner:
                     continue
                 self._working = model
                 self.name = f"agy:{model}"
+                self.last_usage = {**(self.last_usage or {}), "requests": len(tried)}
                 return result
             if self._run_kw and any(NOT_SIGNED_IN in p for p in problems):
                 problems.append("ClipForge's own AGY sign-in is missing: run clipforge-agy.cmd and sign in")
@@ -143,7 +145,12 @@ class AgyReasoner:
         ]
         started = time.monotonic()
         code, stdout = run_cli(cmd, work, self._timeout + 30, check, **self._run_kw)
-        return parse_agy_output(stdout, code, model, time.monotonic() - started)
+        seconds = time.monotonic() - started
+        answer = parse_agy_output(stdout, code, model, seconds)
+        usage = (extract_json(stdout) or {}).get("usage") or {}
+        self.last_usage = {"model": model, "seconds": round(seconds, 1), "input_tokens": usage.get("input_tokens"),
+                           "output_tokens": usage.get("output_tokens")}
+        return answer
 
 
 UNKNOWN_MODEL = "is not recognized as a known model"
@@ -214,6 +221,7 @@ class GeminiReasoner:
         self._models = models
         self._model = models[0]
         self.name = f"gemini:{self._model}"
+        self.last_usage: dict[str, Any] | None = None  # what the last answered ask_json took
 
     def ask_json(
         self,
@@ -229,7 +237,8 @@ class GeminiReasoner:
             parts.append(f"Image file name: {image.name}")
             parts.append(types.Part.from_bytes(data=image.read_bytes(), mime_type="image/jpeg"))
         problems = []
-        for model in self._models:
+        self.last_usage = None
+        for sent, model in enumerate(self._models, start=1):
             if check:
                 check()
             started = time.monotonic()
@@ -244,17 +253,38 @@ class GeminiReasoner:
                 answer = extract_json(response.text or "")
             except Exception as exc:  # the SDK raises many types; all mean "no answer"
                 answer = None
-                problem = str(exc)[:300]
+                log.debug("Gemini %s: %s", model, exc)
+                problem = gemini_problem(exc)
             else:
                 problem = "returned no JSON"
             log.info("AI call gemini:%s: %s in %.0fs", model, "ok" if answer is not None else "ERROR",
                      time.monotonic() - started)
             if answer is not None:
                 self.name = f"gemini:{model}"
+                self.last_usage = gemini_usage(response, model, sent, time.monotonic() - started)
                 return answer
             log.warning("AI model %s failed: %s", model, problem)
             problems.append(f"{model}: {problem}")
         raise AIError("No AI model answered. " + " | ".join(problems))
+
+
+def gemini_problem(exc: Exception) -> str:
+    """Why Google gave no answer, in words the owner can act on; anything unknown is passed on as it is."""
+    text = str(exc)
+    if text.startswith(("503", "504")) or "timed out" in text:
+        return f"Google is too busy to answer ({text[:3] if text[:3].isdigit() else 'no reply in time'}). Try again in a few minutes"
+    if text.startswith("429"):
+        return "your Gemini key has reached its limit for now (429)"
+    return text[:300]
+
+
+def gemini_usage(response: Any, model: str, requests: int, seconds: float) -> dict[str, Any]:
+    """Tokens as Google reports them (None when it does not); thinking is counted as output, as it is billed."""
+    meta = getattr(response, "usage_metadata", None)
+    out = [getattr(meta, k, None) for k in ("candidates_token_count", "thoughts_token_count")]
+    return {"model": model, "requests": requests, "seconds": round(seconds, 1),
+            "input_tokens": getattr(meta, "prompt_token_count", None),
+            "output_tokens": sum(v or 0 for v in out) if any(v is not None for v in out) else None}
 
 
 def _api_key(settings: Settings) -> str | None:

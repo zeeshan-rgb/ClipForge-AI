@@ -767,7 +767,9 @@ regenerate, export), Settings. Progress arrives over a WebSocket so long jobs
 show live stage-by-stage status.
 
 Since 11.10 (2026-12-09) the navigation is grouped: Create (Overview, New
-project, Projects, Detected moments, Processing queue, Clip editor), Library (Music library,
+project, Projects, Detected moments, Processing queue, Clip editor, and since
+2026-12-23 Agent Studio, described in
+[AGENT_STUDIO_ARCHITECTURE.md](AGENT_STUDIO_ARCHITECTURE.md)), Library (Music library,
 Brand kit), Publish (YouTube publishing, Performance) and Account
 (Permissions, Settings). Below the `md` breakpoint the side menu becomes a
 drawer opened from a top bar. Grid columns may shrink below their content

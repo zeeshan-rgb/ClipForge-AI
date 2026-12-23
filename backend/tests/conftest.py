@@ -197,6 +197,10 @@ class FakeReasoner:
                 elif cur is not None and (m := re.match(r"^\d+\. (.*)$", row)):
                     cur["lines"].append(f"[fr] {m.group(1)}")
             return {"clips": out}
+        if "pieces" in schema.get("properties", {}):  # Agent Studio's Director
+            self.director_tasks = getattr(self, "director_tasks", []) + [task]
+            self.last_usage = {"model": "fake-ai", "requests": 1, "input_tokens": 1000, "output_tokens": 50, "seconds": 0.1}
+            return self.director_answer
         if "suggestions" in schema.get("properties", {}):  # Suggest hooks
             self.hook_tasks = getattr(self, "hook_tasks", []) + [task]
             ids = [int(n) for n in re.findall(r"^Clip (\d+):", task, flags=re.M)]

@@ -19,6 +19,7 @@ export interface Job {
   error: string | null
   created_at: string
   updated_at: string
+  params?: Record<string, unknown>
   stages: Stage[]
   priority?: number
   queue_position?: number | null
@@ -289,6 +290,107 @@ export interface ClipRevision {
   segments: [number, number][] | null; start: number | null; end: number | null; words_fixed: number
 }
 
+// ---- Agent Studio ----
+
+export type EffectKind = 'punch' | 'shake' | 'flash'
+export type TextAnimation = 'pop' | 'slide' | 'fade' | 'typewriter' | 'words'
+export type CaptionAnimation = 'pop' | 'slide' | 'fade' | 'build' | 'none'
+export interface PieceEffect { kind: EffectKind; at: number }
+export interface PieceText { text: string; delay: number; seconds: number; animation: TextAnimation; position: 'top' | 'centre' | 'bottom' }
+export interface TimelinePiece {
+  id: string; src_in: number; src_out: number; camera: ClipCamera | null; transition_in: Transition | null
+  move: ClipCamera | null; effects: PieceEffect[]; text: PieceText | null
+}
+
+export interface TimelineDoc {
+  version: number
+  video: { items: TimelinePiece[]; camera: ClipCamera | null; transition: Transition }
+  caption_style: CaptionStyle | null
+  music_gap_db: number | null
+}
+
+export type TimelineOp =
+  | { op: 'ADD_CLIP'; src_in: number; src_out: number; at?: number }
+  | { op: 'TRIM_CLIP'; id: string; src_in?: number; src_out?: number }
+  | { op: 'SPLIT_CLIP'; id: string; at: number }
+  | { op: 'REMOVE_CLIP'; id: string }
+  | { op: 'MOVE_CLIP'; id: string; to: number }
+  | { op: 'SET_CAMERA'; id?: string; camera: ClipCamera | null }
+  | { op: 'SET_TRANSITION'; id?: string; kind: Transition | null }
+  | { op: 'SET_MOVE'; id: string; to: ClipCamera | null }
+  | { op: 'SET_EFFECTS'; id: string; effects: PieceEffect[] }
+  | { op: 'SET_TEXT'; id: string; text: PieceText | null }
+  | { op: 'SET_CAPTION_STYLE'; style: CaptionStyle | null }
+  | { op: 'SET_MUSIC_LEVEL'; gap_db: number | null }
+
+export interface TimelineState {
+  timeline: TimelineDoc
+  segments: [number, number][]
+  duration: number
+  can_undo: boolean
+  can_redo: boolean
+  notes: string[]
+}
+
+export interface RefusedOp { index?: number | null; op: string | null; what?: string; reason: string }
+
+export interface TimelineCheck {
+  ok: boolean
+  timeline: TimelineDoc | null
+  refused: RefusedOp[]
+  problems: string[]
+  duration?: number
+  notes: string[]
+}
+
+export interface DirectorPlan {
+  ok: boolean
+  instruction: string
+  preset: string | null
+  summary: string
+  pieces: { id: string; why: string; src_in: number; src_out: number; transition_in: Transition; zoom: number; said: string; move?: ClipCamera | null; effects?: PieceEffect[]; text?: PieceText | null }[]
+  refused: RefusedOp[]
+  problems: string[]
+  duration: number | null
+  notes: string[]
+  not_possible: string[]
+  usage: { model: string; requests: number; seconds: number; input_tokens: number | null; output_tokens: number | null } | null
+  model: string | null
+  stale: boolean
+  applied: boolean
+  replaces_your_edits: boolean
+}
+
+export interface DirectorState {
+  job_id: number | null
+  status: JobStatus | null
+  error: string | null
+  made_at?: string
+  plan: DirectorPlan | null
+  used: { plans: number; requests: number; input_tokens: number; output_tokens: number }
+}
+
+export interface StudioStep {
+  name: string; label: string; status: StageStatus; attempts: number
+  seconds: number | null; peak_mb: number | null
+  ai: { model: string; requests: number; input_tokens: number | null; output_tokens: number | null } | null
+}
+
+export type StudioRun = { job_id: null } | {
+  job_id: number
+  status: JobStatus
+  error: string | null
+  made_at: string
+  instruction: string
+  clip_id: number | null
+  summary: string | null
+  not_possible: string[]
+  notes: string[]
+  refused: RefusedOp[]
+  steps: StudioStep[]
+  totals: { seconds: number; peak_mb: number | null; retries: number; requests: number; input_tokens: number; output_tokens: number }
+}
+
 export interface SceneTrack { id: number; start: number; end: number; samples: number; box: number[] }
 
 export interface ClipPeople {
@@ -320,6 +422,7 @@ export interface TranscriptLine {
   start: number
   end: number
   text: string
+  words?: { s: number; e: number; w: string }[] | null
 }
 
 export interface Transcript {
@@ -638,6 +741,7 @@ export interface CaptionStyle {
   dim_unsure?: boolean
   translated?: boolean
   emoji?: boolean
+  animation?: CaptionAnimation | null
 }
 
 export interface PresetValues {
@@ -653,7 +757,7 @@ export interface PresetValues {
   position: number
   uppercase: boolean
   words_per_line: number
-  animation: 'pop' | 'none'
+  animation: CaptionAnimation
   speed: number
 }
 
@@ -669,7 +773,10 @@ export interface CaptionLine {
   words: { s: number; e: number; w: string; p: number }[]
 }
 
+export interface ShownText { at: number; seconds: number; text: string; position: string; note: string | null; overlaps: string[] }
+
 export interface ClipCaptions {
+  texts?: ShownText[]
   edited_words?: { t: number; heard: string; shown: string }[]
   passed: boolean
   word_count: number
@@ -1264,6 +1371,23 @@ export const api = {
     post<EditCheck>(`/api/projects/${projectId}/clips/${clipId}/edits/validate`, { start, end }),
   saveEdits: (projectId: number, clipId: number, body: { start: number; end: number; words: Record<string, string>; cut_anyway: boolean; caption_style: CaptionStyle | null; music_gap_db: number | null; camera: ClipCamera | null; transition: Transition }) =>
     request<{ job: Job; recorded_problems: string[] }>(`/api/projects/${projectId}/clips/${clipId}/edits`, { method: 'PUT', body: JSON.stringify(body) }),
+  timeline: (projectId: number, clipId: number) => request<TimelineState>(`/api/projects/${projectId}/clips/${clipId}/timeline`),
+  checkTimeline: (projectId: number, clipId: number, ops: TimelineOp[]) =>
+    post<TimelineCheck>(`/api/projects/${projectId}/clips/${clipId}/timeline/check`, { ops }),
+  applyTimeline: (projectId: number, clipId: number, ops: TimelineOp[], cutAnyway: boolean) =>
+    post<TimelineState>(`/api/projects/${projectId}/clips/${clipId}/timeline/ops`, { ops, cut_anyway: cutAnyway }),
+  stepTimeline: (projectId: number, clipId: number, to: 'undo' | 'redo') =>
+    post<TimelineState>(`/api/projects/${projectId}/clips/${clipId}/timeline/${to}`),
+  transcriptWords: (id: number) => request<Transcript>(`/api/projects/${id}/transcript?words=true`),
+  directorPresets: () => request<{ id: string; name: string; how: string }[]>('/api/projects/director/presets'),
+  director: (projectId: number, clipId: number) => request<DirectorState>(`/api/projects/${projectId}/clips/${clipId}/director`),
+  planEdit: (projectId: number, clipId: number, instruction: string, preset: string | null) =>
+    post<Job>(`/api/projects/${projectId}/clips/${clipId}/director/plan`, { instruction, preset }),
+  studioRun: (projectId: number) => request<StudioRun>(`/api/projects/${projectId}/studio/run`),
+  startStudioRun: (projectId: number, instruction: string, preset: string | null) =>
+    post<Job>(`/api/projects/${projectId}/studio/run`, { instruction, preset }),
+  applyPlan: (projectId: number, clipId: number, jobId: number, cutAnyway: boolean) =>
+    post<TimelineState>(`/api/projects/${projectId}/clips/${clipId}/director/apply`, { job_id: jobId, cut_anyway: cutAnyway }),
   clipRevisions: (projectId: number, clipId: number) => request<ClipRevision[]>(`/api/projects/${projectId}/clips/${clipId}/revisions`),
   restoreClip: (projectId: number, clipId: number, to: 'ai' | 'revision', revisionId?: number) =>
     post<{ job: Job }>(`/api/projects/${projectId}/clips/${clipId}/restore`, { to, revision_id: revisionId ?? null }),

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, LAYOUT_LABEL, type CaptionStyle, type Clip, type ClipPeople, type Layout, type Project } from '../api'
 import { CaptionStyleForm } from '../components/CaptionStyleForm'
@@ -10,7 +10,7 @@ import { TitlePanel } from '../components/TitlePanel'
 import { ThumbnailPanel } from '../components/ThumbnailPanel'
 import { CaptionWords } from '../components/CaptionWords'
 import { ClipEditPanel } from '../components/ClipEditPanel'
-import { CATEGORY_LABEL, duration as clock } from '../format'
+import { CATEGORY_LABEL, clipName, duration as clock } from '../format'
 import { Badge, Empty, ErrorNote, JobPanel, PageHeader, Section, Spinner } from '../ui'
 
 const CHECK_LABEL: Record<string, string> = {
@@ -26,8 +26,8 @@ const CHECK_LABEL: Record<string, string> = {
   captions: 'Captions',
 }
 
-function clipLabel(c: Clip) {
-  return `Clip ${c.rank}${c.parts > 1 ? ` · Part ${c.part}/${c.parts}` : ''} · ${c.duration.toFixed(0)} s`
+export function clipLabel(c: Clip) {
+  return `${clipName(c.rank)}${c.parts > 1 ? ` · Part ${c.part}/${c.parts}` : ''} · ${c.duration.toFixed(0)} s`
 }
 
 function MusicPanel({ project, clip, busy }: { project: Project; clip: Clip; busy: boolean }) {
@@ -128,7 +128,7 @@ function MusicPanel({ project, clip, busy }: { project: Project; clip: Clip; bus
   )
 }
 
-function useStartedJob(project: Project) {
+export function useStartedJob(project: Project) {
   const qc = useQueryClient()
   return () => {
     qc.setQueryData(['project', project.id], (old: Project | undefined) => (old ? { ...old, status: 'processing' as const } : old))
@@ -236,7 +236,7 @@ function SpeakerLine({ people }: { people: ClipPeople }) {
   )
 }
 
-function FinalPanel({ project, clip, busy }: { project: Project; clip: Clip; busy: boolean }) {
+export function FinalPanel({ project, clip, busy }: { project: Project; clip: Clip; busy: boolean }) {
   const qc = useQueryClient()
   const started = useStartedJob(project)
   const render = useMutation({ mutationFn: () => api.renderFinal(project.id, [clip.id]), onSuccess: started })
@@ -378,7 +378,7 @@ function FinalPanel({ project, clip, busy }: { project: Project; clip: Clip; bus
 }
 
 /** Which panels a page shows: the Clip editor has them all; the two studios one job each, on the same clip. */
-export type EditorView = 'all' | 'captions' | 'thumbnail'
+export type EditorView = 'all' | 'captions' | 'thumbnail' | 'studio'
 
 const VIEWS: Record<EditorView, { title: string; subtitle: string; empty: string }> = {
   all: { title: 'Clip editor', subtitle: "Each clip's framing, captions, music and final 1080×1920 render.",
@@ -387,6 +387,8 @@ const VIEWS: Record<EditorView, { title: string; subtitle: string; empty: string
               empty: 'Pick a project above to work on its captions.' },
   thumbnail: { title: 'Thumbnail studio', subtitle: 'The title and the thumbnail for each Short: frames from the real video, text and your brand.',
                empty: 'Pick a project above to make its titles and thumbnails.' },
+  studio: { title: 'Agent Studio', subtitle: 'Say what you want, read the plan, then change any piece by hand. A clip changes only when you apply an edit.',
+            empty: 'Pick a project above to plan and edit one of its clips.' },
 }
 
 function Editor({ project, clips, clipId, view }: { project: Project; clips: Clip[]; clipId: number; view: EditorView }) {
@@ -454,7 +456,7 @@ function Editor({ project, clips, clipId, view }: { project: Project; clips: Cli
             </Empty>
           )}
           <p className="mt-2 text-xs leading-relaxed text-faint">
-            {clip.framing?.layout_label ?? 'Centre crop'} · Clip {clip.rank}
+            {clip.framing?.layout_label ?? 'Centre crop'} · {clipName(clip.rank)}
             {clip.category ? ` · ${CATEGORY_LABEL[clip.category] ?? clip.category}` : ''}.
           </p>
         </Section>
@@ -601,7 +603,10 @@ function StudioLinks({ project, clip, view }: { project: Project; clip: Clip; vi
   )
 }
 
-export function ClipWorkspace({ view }: { view: EditorView }) {
+export function ClipWorkspace({ view, children }: {
+  view: EditorView
+  children?: (project: Project, clips: Clip[], clip: Clip) => ReactNode
+}) {
   const [params, setParams] = useSearchParams()
   const projectId = Number(params.get('project'))
   const clipId = Number(params.get('clip'))
@@ -667,6 +672,8 @@ export function ClipWorkspace({ view }: { view: EditorView }) {
             Open the project
           </Link>
         </Empty>
+      ) : children ? (
+        children(project.data, clips.data, clips.data.find((c) => c.id === clipId) ?? clips.data[0])
       ) : (
         <Editor project={project.data} clips={clips.data} clipId={clipId} view={view} />
       )}

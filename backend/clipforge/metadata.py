@@ -124,10 +124,21 @@ Return JSON with one entry per clip, using the clip numbers given."""
 _HASHTAG = re.compile(r"[^\w]", re.UNICODE)
 
 
+HASHTAG_LONG = 25  # letters; an entry with spaces that would make a longer tag is several tags in one
+
+
+def _split_tags(entry: str) -> list[str]:
+    """The tags in one entry. The AI sometimes answers "#a #b, #c" as one; joined, they made one unreadable tag."""
+    out = []
+    for part in re.split(r"[#,;\n]", str(entry)):
+        out += part.split() if len(_HASHTAG.sub("", part)) > HASHTAG_LONG else [part]
+    return out
+
+
 def clean_hashtags(tags: list[str], category: str | None, required: list[str] | None = None) -> list[str]:
     """#Shorts last, required tags (a permission's conditions) first and never dropped, the writer's after."""
     out: list[str] = []
-    for t in [*(required or []), *tags, category or "", "Shorts"]:
+    for t in [*(required or []), *(x for t in tags for x in _split_tags(t)), category or "", "Shorts"]:
         word = _HASHTAG.sub("", str(t).lstrip("#"))
         if not word or word.isdigit():
             continue

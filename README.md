@@ -237,6 +237,15 @@ Options: `--port 9000`, `--no-browser`, `--data-dir <folder>`.
   code from a fixed word list when the word is said, drawn as a picture
   above the line; the words stay exactly as heard. Needs the Noto Emoji
   pictures in `tools\emoji` (see "Set up on a new machine").
+- **Agent Studio** page: say what the Short should be, and the Director (one AI
+  request) proposes an edit you can read and apply. Then trim, split, move, add
+  or remove pieces on the timeline. Your changes never ask the AI, play as a
+  draft before rendering, and can be undone.
+  Each piece can have a moving camera, a punch-in, shake or flash at an exact moment, and an animated text of
+  your own; captions can pop, slide, fade or build up word by word.
+  **Make a new Short** goes all the way instead: from one instruction to a
+  rendered, checked Short with a title, which waits for your approval. It asks the AI twice (the plan, and the
+  title and description), leaves your other clips alone, and shows the time, memory and AI use of each step.
 - **Captions studio** and **Thumbnail studio** pages: the same clip as the
   Clip editor, with only the caption panels, or only the title and thumbnail.
 - **Detected moments** page: the moments found in any project, with their

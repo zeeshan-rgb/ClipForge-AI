@@ -599,6 +599,13 @@ def zoom_at(t: float, anchor: float | None) -> float:
     return 1.0 + (ZOOM_MAX - 1.0) * (1 - ease((t - start - ZOOM_RISE - ZOOM_HOLD) / ZOOM_FALL))
 
 
+# Agent Studio's effects (A6): how long each lasts, and how strong it is
+EFFECT_SECONDS = {"punch": 0.5, "shake": 0.45, "flash": 0.25}
+PUNCH, PUNCH_RISE = 0.18, 0.08
+SHAKE, SHAKE_ROOM = 0.015, 1.06  # share of the picture, and the zoom that gives it room to move
+FLASH = 0.75
+
+
 # ---- layouts: what part of the source goes where in the Short ------------------------------
 
 
@@ -618,13 +625,47 @@ class FramePlan:
     manual_offset: list[float] = field(default_factory=lambda: [0.0, 0.0])
     manual_zoom: float = 1.0
     # Agent Studio (A2): [t0, t1, x, y, zoom] on the clip's clock: inside a span, its camera replaces the one above
+    # (A6: a span of eight figures glides to the last three by its end)
     manual_spans: list[list[float]] = field(default_factory=list)
+    effects: list[list[Any]] = field(default_factory=list)  # A6: [t, "punch" | "shake" | "flash"]
+
+    def _own(self, t: float) -> tuple[float, float, float] | None:
+        """The camera of the piece playing at t, if it has one of its own."""
+        for t0, t1, x, y, z, *end in self.manual_spans:
+            if t0 - 1e-4 <= t < t1 - 1e-4:  # a frame on the boundary belongs to the piece it opens
+                if end:
+                    f = min(max((t - t0) / (t1 - t0), 0.0), 1.0)
+                    f = f * f * (3 - 2 * f)
+                    x, y, z = x + (end[0] - x) * f, y + (end[1] - y) * f, z + (end[2] - z) * f
+                return x, y, z
+        return None
+
+    def _jolt(self, t: float) -> tuple[float, float, float]:
+        """What punch and shake add at t: a shift (share of the picture) and a zoom."""
+        x, y, z = 0.0, 0.0, 1.0
+        for at, kind in self.effects:
+            d = EFFECT_SECONDS.get(kind, 0.0)
+            f = t - at
+            if kind == "flash" or not 0 <= f < d:
+                continue
+            if kind == "punch":
+                z *= 1 + PUNCH * (f / PUNCH_RISE if f < PUNCH_RISE else 1 - (f - PUNCH_RISE) / (d - PUNCH_RISE))
+            else:
+                fade = 1 - f / d
+                x += SHAKE * fade * math.sin(2 * math.pi * 11 * f)
+                y += SHAKE * fade * math.cos(2 * math.pi * 9 * f)
+                z *= 1 + (SHAKE_ROOM - 1) * min(1.0, 3 * fade)
+        return x, y, z
+
+    def flash_at(self, t: float) -> float:
+        """How white the picture is at t (0 to FLASH)."""
+        d = EFFECT_SECONDS["flash"]
+        return max((FLASH * (1 - (t - at) / d) for at, kind in self.effects if kind == "flash" and 0 <= t - at < d), default=0.0)
 
     def manual_at(self, t: float) -> tuple[float, float, float]:
-        for t0, t1, x, y, z in self.manual_spans:
-            if t0 - 1e-4 <= t < t1 - 1e-4:  # a frame on the boundary belongs to the piece it opens
-                return x, y, z
-        return self.manual_offset[0], self.manual_offset[1], self.manual_zoom
+        x, y, z = self._own(t) or (self.manual_offset[0], self.manual_offset[1], self.manual_zoom)
+        jx, jy, jz = self._jolt(t)
+        return x + jx, y + jy, z * jz
 
     def cam_hidden(self, t: float) -> bool:
         return any(a <= t < b for a, b in self.cam_off)
@@ -657,6 +698,25 @@ class FramePlan:
         return Box(x - w / 2, y - h / 2, w, h).inside(W, H)
 
     def regions(self, t: float) -> list[tuple[Box, Box, str]]:
+        """The layout's regions, with the piece's own camera and effects on the main picture (A6).
+
+        A layout that crops one picture has them in its crop already; in the others the main picture is moved and
+        zoomed inside its own area, so nothing from outside it shows."""
+        out = self._layout_regions(t)
+        if len(out) == 1 or not (self.manual_spans or self.effects):
+            return out
+        (x, y, z), (jx, jy, jz) = self._own(t) or (0.0, 0.0, 1.0), self._jolt(t)
+        x, y, z = x + jx, y + jy, z * jz
+        if (x, y, z) == (0.0, 0.0, 1.0):
+            return out
+        n = max((i for i, r in enumerate(out) if r[2] == "main"), default=len(out) - 1)
+        src, dst, role = out[n]
+        near = src.zoomed(z)
+        inner = Box(near.x - src.x + x * src.w, near.y - src.y + y * src.h, near.w, near.h).inside(src.w, src.h)
+        out[n] = (Box(src.x + inner.x, src.y + inner.y, inner.w, inner.h), dst, role)
+        return out
+
+    def _layout_regions(self, t: float) -> list[tuple[Box, Box, str]]:
         """(source box, output box in 1080x1920, role) for the frame at clip time t, drawn in order.
 
         Role: "main" (the picture), "cam" (the streamer's facecam) or "bg" (a dimmed, blurred backdrop).
@@ -721,7 +781,7 @@ class FramePlan:
                 "facecam": self.facecam.to_list() if self.facecam else None,
                 "anchor": self.anchor, "zoom": self.zoom, "follow": self.follow, "cam_off": self.cam_off,
                 "manual_offset": self.manual_offset, "manual_zoom": self.manual_zoom,
-                "manual_spans": self.manual_spans}
+                "manual_spans": self.manual_spans, "effects": self.effects}
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> "FramePlan":
@@ -731,7 +791,8 @@ class FramePlan:
                          cam_off=[list(map(float, x)) for x in d.get("cam_off") or []],
                          manual_offset=[float(v) for v in (d.get("manual_offset") or [0.0, 0.0])[:2]],
                          manual_zoom=float(d.get("manual_zoom") or 1.0),
-                         manual_spans=[[float(v) for v in x] for x in d.get("manual_spans") or []])
+                         manual_spans=[[float(v) for v in x] for x in d.get("manual_spans") or []],
+                         effects=[[float(a), str(k)] for a, k in d.get("effects") or []])
 
 
 def stacked_regions(W: float, H: float, cam: Box | None) -> list[tuple[Box, Box, str]]:
@@ -868,7 +929,17 @@ def decode_size(src_w: int, src_h: int, out_w: int) -> tuple[tuple[int, int], fl
 
 def drawer(plan: FramePlan, out_w: int, src_scale: float) -> Callable[[np.ndarray, float], np.ndarray]:
     out_h = out_w * 16 // 9
-    return lambda frame, t: compose(frame, plan.regions(t), out_w, out_h, src_scale)
+
+    def draw(frame: np.ndarray, t: float) -> np.ndarray:
+        out = compose(frame, plan.regions(t), out_w, out_h, src_scale)
+        white = plan.flash_at(t) if plan.effects else 0.0
+        if white > 0:  # the text is drawn later, so it stays readable through a flash
+            import cv2
+
+            out = cv2.addWeighted(out, 1 - white, np.full_like(out, 255), white, 0)
+        return out
+
+    return draw
 
 
 # ---- keeping text off faces --------------------------------------------------------------------

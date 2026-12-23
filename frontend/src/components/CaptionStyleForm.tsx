@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { api, type CaptionPreset, type CaptionStyle, type PresetValues } from '../api'
+import { api, type CaptionAnimation, type CaptionPreset, type CaptionStyle, type PresetValues } from '../api'
+import { CAPTION_ANIMATIONS } from '../format'
 
 /** px of the 1080 width YouTube's like/comment/share column takes; captions keep this much room on both sides. */
 const RIGHT_BUTTONS = 170
@@ -14,6 +15,7 @@ export const EMPTY_OVERRIDES = {
   shadow: null,
   position: null,
   uppercase: null,
+  animation: null,
   words_per_line: null,
   speed: null,
 } satisfies Partial<CaptionStyle>
@@ -249,6 +251,12 @@ export function CaptionStyleForm({
           </Row>
           <Row label="Words per line" htmlFor="cap-words">
             <Slider id="cap-words" value={resolved.words_per_line} min={1} max={8} onChange={(n) => set('words_per_line', n)} />
+          </Row>
+          <Row label="Lines come in" htmlFor="cap-anim">
+            <select id="cap-anim" className="input h-9" value={resolved.animation}
+              onChange={(e) => onChange({ ...value, animation: e.target.value as CaptionAnimation })}>
+              {CAPTION_ANIMATIONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
           </Row>
           <Row label="Animation speed" htmlFor="cap-speed">
             <Slider id="cap-speed" value={resolved.speed} min={0.5} max={2.5} step={0.1} suffix="×" onChange={(n) => set('speed', n)} />

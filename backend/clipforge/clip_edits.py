@@ -8,7 +8,7 @@ video is never touched. Every save is a revision, and the AI's own version is ke
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
@@ -31,6 +31,25 @@ class Camera(BaseModel):
     push_in: bool | None = None  # None: the project's setting
 
 
+EFFECTS = ("punch", "shake", "flash")
+TEXT_ANIMATIONS = ("pop", "slide", "fade", "typewriter", "words")
+
+
+class Effect(BaseModel):
+    """A short picture effect (Agent Studio, A6). `at` is on the clip's clock."""
+    at: float = Field(ge=0)
+    kind: Literal["punch", "shake", "flash"]
+
+
+class MovingText(BaseModel):
+    """An animated text (Agent Studio, A6). `at` is on the clip's clock."""
+    at: float = Field(ge=0)
+    seconds: float = Field(gt=0, le=10)
+    text: str = Field(min_length=1, max_length=60)
+    animation: Literal["pop", "slide", "fade", "typewriter", "words"] = "pop"
+    position: Literal["top", "centre", "bottom"] = "top"
+
+
 class EditLayer(BaseModel):
     start: float = Field(ge=0)
     end: float = Field(gt=0)
@@ -45,6 +64,10 @@ class EditLayer(BaseModel):
     # clip's camera). Both are None for clips made outside Agent Studio.
     joins: list[str] | None = None
     range_cameras: list[Camera | None] | None = None
+    # Agent Studio (A6): where each range's camera has got to by its end (None: it stays still), effects and texts
+    range_moves: list[Camera | None] | None = None
+    effects: list[Effect] | None = None
+    texts: list[MovingText] | None = None
 
     @field_validator("joins")
     @classmethod
@@ -102,10 +125,11 @@ def apply_camera(plan, edits: dict | None, segments: list | None = None):
             changes["zoom"] = cam.push_in
         if plan.layout in CROP_LAYOUTS:
             changes["manual_offset"], changes["manual_zoom"] = [cam.x, cam.y], cam.zoom
-    if segments is not None and plan.layout in CROP_LAYOUTS:
-        spans = camera_spans(edits, segments)
-        if spans:
+    if segments is not None:  # a piece's own camera, move and effects work in every layout (FramePlan.regions)
+        if spans := camera_spans(edits, segments, plan):
             changes["manual_spans"] = spans
+        if layer is not None and layer.effects:
+            changes["effects"] = [[e.at, e.kind] for e in layer.effects]
     return dataclasses.replace(plan, **changes) if changes else plan
 
 
@@ -119,15 +143,23 @@ def transition_for(edits: dict | None, ranges: int | None = None) -> str | list[
     return layer.transition
 
 
-def camera_spans(edits: dict | None, segments: list) -> list[list[float]]:
-    """(Agent Studio) [t0, t1, x, y, zoom] on the clip's clock for each range with its own camera."""
+def camera_spans(edits: dict | None, segments: list, plan=None) -> list[list[float]]:
+    """(Agent Studio) [t0, t1, x, y, zoom] on the clip's clock for each range with its own camera, and three more
+    figures (x, y, zoom at its end) when that camera moves."""
     layer, _bad = parse(edits)
-    if layer is None or not layer.range_cameras or len(layer.range_cameras) != len(segments):
+    if layer is None:
         return []
+    none = [None] * len(segments)
+    cameras, moves = layer.range_cameras or none, layer.range_moves or none
+    if len(cameras) != len(segments) or len(moves) != len(segments):
+        return []
+    still = layer.camera if layer.camera is not None and (plan is None or plan.layout in CROP_LAYOUTS) else Camera()
     spans, t = [], 0.0
-    for (a, b), cam in zip(segments, layer.range_cameras):
-        if cam is not None:
-            spans.append([round(t, 3), round(t + b - a, 3), cam.x, cam.y, cam.zoom])
+    for (a, b), cam, move in zip(segments, cameras, moves):
+        if cam is not None or move is not None:
+            c = cam or still
+            spans.append([round(t, 3), round(t + b - a, 3), c.x, c.y, c.zoom]
+                         + ([move.x, move.y, move.zoom] if move is not None else []))
         t += b - a
     return spans
 

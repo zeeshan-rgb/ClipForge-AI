@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from .. import director
 from .. import timeline as tlm
 from ..clip_edits import CROP_LAYOUTS
 from ..context import AppContext, get_ctx
@@ -28,23 +29,18 @@ class OpsBody(BaseModel):
 
 
 def _current(clip) -> tlm.Timeline:
-    doc = tlm.state(clip.timeline)["doc"]
-    if doc:
-        try:
-            return tlm.Timeline(**doc)
-        except ValueError:
-            pass  # unreadable: start again from the clip as it is
-    return tlm.from_clip(clip.segments, clip.edits)
+    return tlm.current(clip.timeline, clip.segments, clip.edits)
 
 
 def _notes(clip, tl: tlm.Timeline) -> list[str]:
     """Settings that are kept but do nothing as the clip is framed now, so none is ignored silently."""
-    layout = (clip.framing or {}).get("layout")
-    cams = [tl.video.camera, *(p.camera for p in tl.video.items)]
-    if layout and layout not in CROP_LAYOUTS and any(c and (c.x or c.y or c.zoom != 1.0) for c in cams):
-        return [f"Moving or zooming the camera has no effect in the “{layout}” layout; it works in: "
-                + ", ".join(CROP_LAYOUTS) + "."]
-    return []
+    layout, cam, notes = (clip.framing or {}).get("layout"), tl.video.camera, []
+    if layout and layout not in CROP_LAYOUTS and cam and (cam.x or cam.y or cam.zoom != 1.0):
+        notes.append(f"The whole clip's camera has no effect in the “{layout}” layout; it works in: "
+                     + ", ".join(CROP_LAYOUTS) + ". A piece's own camera works in every layout.")
+    if left_out := tlm.clip_effects(tl)[1]:
+        notes.append(f"{left_out} effect(s) are left out: they come less than {tlm.EFFECT_GAP} s after another.")
+    return notes
 
 
 def _view(clip) -> dict:
@@ -59,6 +55,9 @@ def _write(s, project, clip, doc: dict) -> None:
     clip.edits, clip.segments = layer, segs
     clip.start, clip.end = min(a for a, _ in segs), max(b for _, b in segs)
     clip.duration = round(sum(b - a for a, b in segs), 3)
+    if (made := (clip.report or {}).get("studio")) is not None:  # a Short made here: its opening and ending are measured again
+        words = _words(s, project.id, clip.start - AROUND, clip.end + AROUND)
+        clip.valid, clip.report = director.short_report(segs, words, clip.report.get("requested_seconds") or 0, made)
     project.status, project.status_detail = "processing", None
 
 
@@ -93,7 +92,8 @@ def check_ops(project_id: int, clip_id: int, body: OpsBody, ctx: AppContext = De
     """What the batch would do, without applying it."""
     with ctx.session() as s:
         project, clip = _load(s, project_id, clip_id)
-        return _check(s, project, clip, body)
+        result = _check(s, project, clip, body)
+        return {**result, "notes": _notes(clip, tlm.Timeline(**result["timeline"])) if result["ok"] else []}
 
 
 @router.post("/{project_id}/clips/{clip_id}/timeline/ops")

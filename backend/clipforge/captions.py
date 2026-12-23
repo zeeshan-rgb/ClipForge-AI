@@ -40,6 +40,7 @@ SIDE_MARGIN = RIGHT_BUTTONS  # captions are centred, so the same room is kept on
 SAFE_WIDTH = 1080 - 2 * SIDE_MARGIN  # 740 px of line width, clear of the buttons
 DEFAULT_POSITION = 60  # just below the middle: away from the title at the bottom and the faces at the top
 FRAME_SECONDS = 1 / 30
+SLIDE_IN = 40  # px a sliding caption line rises as it comes in
 
 FONTS = {
     "Montserrat ExtraBold": "Montserrat-ExtraBold.ttf",
@@ -67,7 +68,7 @@ class Style:
     position: int  # centre of the caption, percent down the frame
     uppercase: bool
     words_per_line: int
-    animation: Literal["pop", "none"]
+    animation: Literal["pop", "slide", "fade", "build", "none"]  # how a line comes in; build: each word as it is said
     speed: float  # animation speed: 1 = normal, 2 = twice as fast
     profanity_filter: bool = False  # 11.3: swear words shown masked ("f***"), never dropped
     dim_unsure: bool = False  # 11.3: words the speech model was unsure of drawn fainter
@@ -124,6 +125,7 @@ class CaptionStyle(BaseModel):
     uppercase: bool | None = None
     words_per_line: int | None = Field(default=None, ge=1, le=8)
     speed: float | None = Field(default=None, ge=0.5, le=2.5)
+    animation: Literal["pop", "slide", "fade", "build", "none"] | None = None  # A6
     enabled: bool = True
     profanity_filter: bool = False  # show swear words masked; the word count stays the same
     dim_unsure: bool = False  # draw words the speech model was unsure of fainter
@@ -140,7 +142,7 @@ class CaptionStyle(BaseModel):
     def resolve(self) -> Style:
         base = dict(PRESETS[self.preset])
         for key in ("font", "size", "text_color", "highlight_color", "outline", "shadow", "position",
-                    "uppercase", "words_per_line", "speed"):
+                    "uppercase", "words_per_line", "speed", "animation"):
             value = getattr(self, key)
             if value is not None:
                 base[key] = value
@@ -502,7 +504,9 @@ def to_ass(lines: list[Line], style: Style, label: dict[str, Any] | None = None,
             for m, other in enumerate(line.words):
                 word = _escape(_display(other.text, style))
                 key = _core(other.text) in keys
-                if m == k:
+                if style.animation == "build" and m > k:  # not said yet: its place is kept, so nothing moves
+                    parts.append(f"{{\\alpha&HFF&}}{word}")
+                elif m == k:
                     colour = key_colour if key else hot
                     parts.append(f"{{\\c{_ass_colour(colour)}}}{word}{{\\c{_ass_colour(style.text_color)}}}")
                 elif key:
@@ -522,6 +526,11 @@ def to_ass(lines: list[Line], style: Style, label: dict[str, Any] | None = None,
                          f"\\t({grow_ms},{grow_ms + settle_ms},\\fscx{sc(100)}\\fscy{sc(100)})")
             elif fit < 1:
                 tags += f"\\fscx{sc(100)}\\fscy{sc(100)}"
+            if k == 0 and style.animation in ("slide", "fade"):
+                ms = min(round(160 / style.speed), round((end - start) * 1000))
+                tags += f"\\fad({ms},0)"
+                if style.animation == "slide":
+                    tags = tags.replace(f"\\pos({FRAME_W // 2},{y})", f"\\move({FRAME_W // 2},{y + SLIDE_IN},{FRAME_W // 2},{y},0,{ms})")
             events.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Caption,,0,0,0,,{{{tags}}}{' '.join(parts)}")
     if label and label.get("text"):
         until = float(label.get("until", 2.5))

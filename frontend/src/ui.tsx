@@ -198,6 +198,8 @@ const JOB_KIND: Record<string, string> = {
   final: 'Rendering final Shorts',
   translate: 'Translating captions',
   hooks: 'Suggesting hooks',
+  director: 'Planning the edit (Director)',
+  agent_edit: 'Making a new Short (Agent Studio)',
 }
 
 export function JobPanel({ job, title }: { job: Job; title?: string }) {

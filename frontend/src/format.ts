@@ -10,6 +10,15 @@ export function duration(seconds: number | null | undefined): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`
 }
 
+export const CAPTION_ANIMATIONS = [['pop', 'Pop'], ['slide', 'Slide up'], ['fade', 'Fade in'], ['build', 'Word by word, as said'], ['none', 'No animation']] as const
+export const EFFECTS = { punch: 'Punch in', shake: 'Shake', flash: 'White flash' } as const
+export const TEXT_ANIMATIONS = { pop: 'Pop', slide: 'Slide up', fade: 'Fade in', typewriter: 'Letter by letter', words: 'Word by word' } as const
+
+/** Shorts made by Agent Studio from an instruction are numbered from 101, apart from the moments' clips. */
+export function clipName(rank: number | null): string {
+  return rank != null && rank > 100 ? `Studio Short ${rank - 100}` : `Clip ${rank}`
+}
+
 export function fileSize(bytes: number | null | undefined): string {
   if (bytes == null) return '—'
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`

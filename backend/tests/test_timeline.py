@@ -246,11 +246,13 @@ def test_the_a2_gate_three_pieces_out_of_order_pass_quality_checks(client, setti
     assert t["segments"] == [[7.8, 9.0], [0.8, 2.2], [3.8, 5.7]] and t["timeline"]["music_gap_db"] == 14
     assert [p["transition_in"] for p in t["timeline"]["video"]["items"]] == [None, "dip", "crossfade"]
     assert t["timeline"]["video"]["items"][2]["camera"]["zoom"] == 1.5
-    with client.app.state.ctx.session() as s:  # a layout the camera cannot move in says so
+    with client.app.state.ctx.session() as s:  # a layout the whole clip's camera cannot move in says so (A6: a piece's can)
         row = s.get(Clip, cid)
         row.framing = {**(row.framing or {}), "layout": "stacked"}
         s.commit()
-    assert "no effect" in client.get(f"{base}/timeline").json()["notes"][0]
+    assert client.get(f"{base}/timeline").json()["notes"] == []
+    whole = client.post(f"{base}/timeline/check", json={"ops": [{"op": "SET_CAMERA", "camera": {"zoom": 1.5}}]}).json()
+    assert "no effect" in whole["notes"][0]
 
 
 # ---- through the app, and the A1 gate -------------------------------------------------------------------------

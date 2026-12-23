@@ -1,15 +1,16 @@
 # ClipForge AI — Project status
 
-Updated 2026-12-23: Agent Studio stages A1 and A2 built; Phase 11 (Creator Studio) finished 2026-12-09. Detail for each phase is in
+Updated 2026-12-23: Agent Studio stages A1 to A6 built; Phase 11 (Creator Studio) finished 2026-12-09. Detail for each phase is in
 [ROADMAP.md](ROADMAP.md); feature items are in [TASKS.md](TASKS.md).
 
-## 2026-12-23: Agent Studio, stages A1 and A2
+## 2026-12-23: Agent Studio, stages A1 to A6
 
 The owner asked for an Agent Studio (several agents building one shared,
 versioned timeline). The design is in
 [AGENT_STUDIO_ARCHITECTURE.md](AGENT_STUDIO_ARCHITECTURE.md). The owner
 approved D1: one Director request to the AI per run proposes timeline
-operations, and code checks them and makes the edit. D2–D5 are open.
+operations, and code checks them and makes the edit. D5 (its own page under Create) was
+approved with A4. D2–D4 are open.
 
 **A1 built:** the timeline document, nine checked operations, undo and redo,
 and the `clips.timeline` column. Each timeline renders through the existing
@@ -22,7 +23,33 @@ for each piece. The gate passed: three pieces out of order rendered, passed
 QC and kept their captions right, on a test video and on Tears of Steel.
 Full suite 743 passed.
 
-**Not built yet:** the Director (A3), the page (A4).
+**A3 built:** the Director. One AI request turns the owner's instruction into a
+proposed edit, code checks it, and the owner applies it. The gate passed: three
+real instructions on Tears of Steel gave valid plans, and one was rendered and
+passed QC. All 760 tests have passed, in two runs because the PC restarted; one
+failed in the first run and passed in the second.
+
+**A4 built:** the Agent Studio page: the Director's plan, a timeline to edit by
+hand, a draft preview, and agent cards that show the real job stages. The gate
+passed in the browser on Tears of Steel: a Director's edit was changed by hand
+and rendered again with no new AI request, and passed QC at 92.
+Full suite 760 passed.
+
+**A5 built:** "Make a new Short" takes one instruction to a new, finished Short: plan, cut, framing, captions, title
+and description, final render and quality checks. It then waits for the owner's approval; no other clip changes.
+Every step's time, memory and AI use is measured and shown. The gate passed on Tears of Steel up to the owner's
+own approval: a 31.5 s Short, QC passed at 84, in 18 minutes on a busy PC with little free memory.
+Full suite: 765 of 766 passed; the other hit an FFmpeg time limit because the PC slept for 13 minutes during it,
+and its file passed when run again.
+
+**A6 built (2026-12-24):** each piece can have a moving camera, short effects (punch in, shake, flash) and one
+animated text, and captions can come in five ways. The Director may ask for them in its one request.
+Checked on real footage: a 16.2 s Short with moves, a punch, a shake and a typed-in text passed its quality checks
+(84). The Director's text "40 years later" was refused, as nobody says it; the owner can add such a text by hand.
+Full suite: 797 of 798 passed. The other was a mistake in a new test (it trimmed a clip below the 3 s minimum); corrected,
+and its file passes.
+
+**Open for the owner:** colour changes (rest of D4), wide or square output (D3), and confirming the three refusals (D2).
 
 **Also on 2026-12-09:** the AI can now run through a Gemini API key, with a
 list of fallback models and a time limit per request. Antigravity's quota had

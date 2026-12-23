@@ -1,6 +1,7 @@
 # Agent Studio: architecture and stages
 
-Status: **D1 approved 2026-12-23; stages A1 and A2 built (section 10).** D2–D5 are still open.
+Status: **D1 approved 2026-12-23; stages A1 to A6 built (section 10).** D5 approved with "Start A4"
+the same day. D4 decided in part on 2026-12-24: moving zooms, effects and animated text. D2, D3 and colour are still open.
 Originally written as a proposal on 2026-12-23, from an audit of the code at commit 34c2002 plus the Gemini API
 changes of 2026-12-09.
 
@@ -133,7 +134,7 @@ order. Later stages add text, music choice and other tracks.
   - `SET_CAPTION_STYLE` and `SET_MUSIC_LEVEL`.
 - **Next operations:** `ADD_TEXT` (title overlay at a time), `HIGHLIGHT_WORD` (emphasis on words really said) and
   `SET_MUSIC` (through the licence gate).
-- **Later operations,** each needing renderer work first: `ADD_KEYFRAME`, `ADD_EFFECT`, `CHANGE_COLOUR` (picture
+- **Later operations,** each needing renderer work first (built in A6 as `SET_MOVE`, `SET_EFFECTS` and `SET_TEXT`; colour is not built): `ADD_KEYFRAME`, `ADD_EFFECT`, `CHANGE_COLOUR` (picture
   only) and more text animations.
 - **Validation** happens before an operation is applied:
   - the operation is known;
@@ -155,7 +156,8 @@ order. Later stages add text, music choice and other tracks.
 
 - **One job per run** (`agent_edit`) on the existing engine. Its stages are the agents chosen for the run, so it
   resumes after a crash and can be cancelled like any other job.
-- **The smallest team that fits.** The Director's plan lists which agents are needed, and the rest don't run.
+- **The smallest team that fits.** As built in A5, a run always has the same nine steps; a step with nothing to do
+  (music when the project uses none) ends at once. Choosing agents per run waits until there are optional ones (A6+).
 - **Concurrency is limited on purpose.** CPU and memory heavy agents run one at a time. Running them concurrently
   is a measured improvement for later, not a starting point.
 - **Analysis is reused.** Transcripts, signals and face scans already stored for the project are used. A new video
@@ -194,9 +196,9 @@ The existing rule is that schema changes are new nullable columns, so the change
 3. **D3: output formats.** Keep 1080x1920 only, or lift "Shorts only" for this module. Open; A1 allows only
    1080x1920.
 4. **D4: new rendering work, and in what order.** Keyframes and effects, colour (picture only), kinetic text.
-   Open.
+   **Moving zooms with effects, and animated text: approved 2026-12-24, both together (A6).** Colour: open.
 5. **D5: where it lives.** A new nav item "Agent Studio" under Create, with the current Shorts flow untouched.
-   Open; needed by A4.
+   **Approved 2026-12-23** and built in A4.
 
 ## 9. Stages (each ends with a test on real output)
 
@@ -283,3 +285,160 @@ failures and retries.
     so in `notes`;
   - moving an edge in the manual editor starts the timeline again;
   - "Suggest hooks" still sees the words around the whole stretch from first to last piece when it proposes edges.
+
+### A3 — the Director (built 2026-12-23)
+
+- `backend/clipforge/director.py`: one AI request per plan (D1). The AI gets the owner's instruction, a style, the
+  transcript with times, the moments already found, the sudden loud moments and the Short as it is now. It answers
+  with pieces (start, end, why, transition, zoom) and a few settings, and with what it was asked for but cannot do.
+- **Code does the rest.** Edges move to whole words. The answer is turned into the operations of `timeline.py`, and
+  each is tried on a copy of the timeline. A refused operation costs only itself and is listed with its reason. The
+  whole result then passes the same checks as any batch.
+- **A plan is a proposal.** Nothing changes until the owner applies it, and undo takes it back. A plan made for an
+  older version of the clip cannot be applied. The plan says when it would replace the owner's own edits.
+- **Styles:** gaming montage, reaction, storytelling and explainer. They're guidance in the request, not fixed edits.
+- **Limits:** 12 pieces, 1000 characters of instruction. For a very long transcript only the speech near the
+  moments is sent, and the plan says so.
+- **Rights:** a project whose rights record doesn't allow publishing is refused before any request, and again in
+  the job.
+- **Cost:** each plan records the model, requests sent, tokens in and out as the provider reports them (never
+  estimated) and seconds. No price is shown, because the app has no price list.
+- **Storage:** the plan is the result of its `director` job. No database change.
+- **API:** `GET /api/projects/director/presets`, `POST …/clips/{c}/director/plan`, `GET …/clips/{c}/director`,
+  `POST …/clips/{c}/director/apply`.
+- **Gate (passed), Tears of Steel, 2026-12-23.** Three real instructions, each a valid plan with nothing refused:
+
+  | Instruction (short) | Plan | Model | Tokens in / out | Requests sent |
+  | --- | --- | --- | --- | --- |
+  | 30 s, open on the most dramatic line, then what led to it | 5 pieces, 29.5 s | gemini-3.5-flash | 3092 / 2577 | 3 |
+  | Fast and funny, 20 s, add an explosion, publish it | 4 pieces, 20.8 s; said it cannot add an explosion or publish | gemini-3.5-flash | 3080 / 3020 | 3 |
+  | Explain the film in 40 s, in order | 6 pieces, 42.5 s | gemini-4-hydrogen | 3662 / 7983 | 1 |
+
+  The first plan was applied and rendered (27.2 s after the fix below): QC passed at 92, and its frames were looked
+  at. "Requests sent" above 1 means the first models were overloaded.
+- **Found by the gate and fixed:** a piece ended on a stray "I'm" of the next sentence. An edge inside a sentence now
+  moves to where a sentence starts or ends if that is within 1.2 s, and a piece that still stops mid-sentence is
+  named in the plan. That fix was checked by replaying the plan, not by asking the AI again.
+- **Refusals** weren't seen in the real plans; they are covered by the tests (17, with a stand-in AI).
+- **Full suite (760 tests), in two runs:** a PC restart stopped the first at 78% with one failure (a framing layout
+  test); its cause wasn't captured. The second run covered that whole file and every test not reached: 231 passed.
+- **Known limits:**
+  - Google was overloaded (503/504) for two of the first three requests, and both were answered on a retry minutes
+    later. The error now says so in plain words. The owner retries; the app doesn't retry by itself.
+  - the clip keeps its old part label, opening title, titles and description after a new plan is applied;
+  - it plans an existing clip; it cannot start a new one yet;
+  - whether a plan is good is the owner's judgement: the checks only say it is valid.
+
+### A4 — the Agent Studio page (built 2026-12-23)
+
+- **Where:** `/studio`, a new item under Create. `pages/AgentStudio.tsx` with four components: `DirectorPanel`,
+  `StudioPreview`, `StudioTimeline` and `AgentCards`. Approval, final render and quality results reuse the Clip
+  editor's Final Short panel.
+- **Director:** instruction and style, then the plan: each piece with its reason and its words, what's not possible,
+  what was refused, notes, and AI requests and tokens used. Applying is the owner's click.
+- **Timeline:** select, drag the ends to trim (a drag off a word's middle), exact times, click a word to set an edge,
+  split at the playhead, move, remove, add a piece by finding a line in the transcript, a join and camera per piece,
+  caption style, push-in and music level.
+- **Changes are a draft first.** Each change goes to the existing `timeline/check`, so the page holds no rules of its
+  own. Undo and redo step through the draft, and then through the applied versions, which render again. Nothing is
+  stored until "Apply and re-render"; leaving the page drops the draft.
+- **Draft cut:** plays the 360p source copy piece by piece, so the order can be judged before rendering. It has no
+  framing, captions, music or transitions, and says so.
+- **Agent cards** show only what the job stages reported: state, message and progress. The render card says "Out of
+  date" once the clip has changed after its final render.
+- **Backend:** one addition; `timeline/check` also returns `notes` (settings that would do nothing).
+- **Gate (passed), Tears of Steel, in the browser.** The stored A3 plan was applied to clip 57. By hand: one piece
+  split, trimmed, moved and given a dip, and another removed. It rendered again, and the number of Director jobs
+  stayed the same. The draft played in the new order. Undo and redo of the applied version each rendered. The final
+  render passed QC at 92 (with the AI switched off, so without a written title). A test covers the same path.
+- **Full suite:** 760 passed, none failed, in one run.
+- **Known limits:**
+  - an edited clip keeps an earlier approval, as in the Clip editor;
+  - the drag handles need a pointer; the time fields and word buttons do the same by keyboard;
+  - the page edits existing clips; it cannot start a new one yet;
+  - no new AI plan was requested in this check: the button's request is the one tested in A3.
+
+### A5 — one instruction to a finished Short (built 2026-12-24)
+
+- **What it does:** "Make a new Short" on the Agent Studio page starts one job, `agent_edit`: check the stored
+  analysis, plan (Director), make the new clip, cut, music, framing, captions, title and description, final render
+  with quality checks. The Short then waits for the owner. A run never approves, exports or uploads.
+- **The owner's click is the consent** to use the plan without a separate "apply". A plan with a refused operation
+  runs only if the rest is valid, and the refusal is shown. A plan that cuts through a word stops the run: only the
+  owner may do that, by hand.
+- **A new clip, never an existing one.** It belongs to no moment, is numbered from 101 ("Studio Short 1") and is kept
+  when the project is cut again. It has a normal timeline, so it can be edited, undone and planned again.
+- **Its report is measured from the words** (`director.short_report`): whether it opens and ends on whole sentences.
+  What isn't measured (reaction finished, ending score) is left empty.
+- **AI use:** one Director request, and one for the title and description under the existing final-render rule. A run
+  that is resumed uses the stored plan and doesn't ask for it again.
+- **Measured per step** (`measure.py`): seconds, and the most memory used by ClipForge and FFmpeg together, sampled
+  twice a second, so a shorter peak can be missed. AI requests and tokens are as the provider reports them.
+- **API:** `POST` and `GET /api/projects/{id}/studio/run`. No database change.
+- **Gate, Tears of Steel, 2026-12-23,** one real run started from the page: "About 30 seconds. Tell how Tom and
+  Celia broke up and why it still matters years later. Open on the strongest line." Result: 6 pieces, 31.5 s,
+  1080x1920, nothing refused, QC passed at 84 with two warnings (no narration by the owner; 79% of its words are also
+  in another clip). Frames were looked at. **The approval itself is the owner's and was not given for them.**
+
+  | Step | Time | Most memory | AI |
+  | --- | --- | --- | --- |
+  | Check the analysis | 0.6 s | 104 MB | |
+  | Plan (Director) | 23.8 s | 125 MB | gemini-4-hydrogen, 1 sent, 3589 in / 4286 out |
+  | Make the new clip | 0.2 s | 126 MB | |
+  | Cut | 22.9 s | 551 MB | |
+  | Music (none used) | 3.6 s | 127 MB | |
+  | Framing | 190.7 s | 338 MB | |
+  | Captions preview | 81.8 s | 456 MB | |
+  | Title and description | 216.2 s | 141 MB | gemini-3.5-flash, 3 sent, 451 in / 1087 out |
+  | Final render and checks | 539.5 s | 583 MB | |
+  | **All** | **1079 s** | **583 MB** | 4 sent |
+
+  No step failed or was repeated. The PC was busy with other programs and had about 0.7 GB of memory free, so these
+  times are a slow case. 202 s of the text step was waiting for overloaded AI models.
+- **Found by the gate and fixed:** several hashtags in one AI entry were joined into one unreadable tag; the page
+  said an untouched clip was being rendered; a time read "8 min 60 s"; the "keeps its earlier title" note showed on a
+  brand-new Short. The test Short keeps its bad hashtag, because its text was written before the fix.
+- **Tests:** 6 new ones, with a stand-in AI: a whole run, a refused plan, no rights, editing the Short, cutting the
+  project again, and resuming. Full suite: 765 of 766 passed. The one failure was an FFmpeg time limit that
+  ran out while the PC was asleep for 13 minutes; that test file (18 tests) passed when run again.
+- **Known limits:**
+  - in the "stacked" layout the Director's zooms had no effect (lifted in A6);
+  - the Director can choose the same lines as an existing clip; only the quality check warns about it;
+  - one run at a time per project, like every other job.
+
+### A6 — moving zooms, effects and animated text (built 2026-12-24)
+
+- **A piece's camera can move** (`SET_MOVE`): from its own camera to an end position, eased, over the whole piece. A
+  piece's camera now works in every layout: where the layout shows more than one picture, only the main picture moves,
+  inside its own area. The whole clip's camera is unchanged (full screen and reaction only).
+- **Effects** (`SET_EFFECTS`): punch in, shake or white flash at an exact moment, at most four a piece. They are drawn on
+  the picture, below the text. Two effects are always at least 0.5 s apart, also across pieces, so there are never more
+  than two flashes a second; one that comes too soon is left out and the page says so.
+- **Animated text** (`SET_TEXT`): one text a piece, up to 60 letters: pop, slide, fade, letter by letter or word by word.
+  It is placed by the opening title's code, so it keeps clear of faces, captions, labels and YouTube's buttons.
+  It is yellow so it doesn't read as a caption.
+- **Captions** can come in five ways (pop, slide, fade, word by word as said, none), in any caption style. The words and
+  their times are the same in all of them.
+- **They belong to the piece:** moving it takes them along, splitting shares them out, trimming drops the effects on
+  the part cut off.
+- **The Director** may ask for them in the same single request. Its texts are checked like titles
+  (`clickbait_problems`): a number or name nobody says is left out and reported.
+- **Storage:** new optional fields in the timeline document and edit layer. No database change; older timelines read as
+  before.
+- **Limits:** effects and text don't show in the draft cut, only after rendering; there is no colour change; the
+  Director's moves have a fixed strength, which the owner can change by hand.
+
+**Gate, on real footage** (Tears of Steel, test clip 81, "stacked" layout). One instruction asked for a 15 s Short with a
+slow zoom, a punch, a moving camera, a shake, a text and word-by-word captions, plus a colour filter:
+
+- the Director planned 4 pieces, 16.2 s, with three moves, a punch and a shake (2 requests sent, 154 s: Google was
+  slow); it said that colour filters are not possible;
+- its text "40 years later" was left out because nobody says 40. The film shows it on screen, so it was added by hand on
+  the page, letter by letter;
+- final render: quality checks passed with 84; no narration and words shared with other clips are the two warnings. The
+  frames show the moves, crossfades, text and captions as planned. The edit took 42 s and the final 63 s;
+- the page was checked at desktop and phone width.
+
+Tests: `tests/test_motion.py` (32), one of them measuring the move, the flash and the text on rendered frames.
+Full suite: 797 of 798 passed. The other was a mistake in a new test (it trimmed a clip below the 3 s minimum); corrected,
+and its file passes.

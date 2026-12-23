@@ -1,4 +1,4 @@
-"""Agent Studio timeline (stages A1 and A2): one clip's edits as a versioned document of typed operations. No AI.
+"""Agent Studio timeline (stages A1, A2 and A6): one clip's edits as a versioned document of typed operations. No AI.
 
 The timeline is the shared editing state that agents (and the owner) change. They change it only through the
 operations below; every batch is checked before anything is applied, a refused operation is reported with its
@@ -10,11 +10,13 @@ code as a clip made today. The source video is never written to.
 
 Pieces play in track order, which need not be the video's order, and the same footage may play twice (a teaser).
 A piece can have its own camera, and its own transition from the piece before it; otherwise the track's apply.
+A piece can also (A6) move its camera to an end position, have short effects, and carry one animated text. They
+belong to the piece, so they go with it when it is moved.
 
 Limits (lifted in later stages, see docs/AGENT_STUDIO_ARCHITECTURE.md):
 - one video track; push-in is for the whole clip, not one piece;
-- no text, effect, colour or keyframe operations yet.
-There is no operation that changes a caption word: captions show what was heard.
+- no colour operations.
+There is no operation that changes a caption word: captions show what was heard, and a text is not a caption.
 """
 
 from __future__ import annotations
@@ -28,6 +30,8 @@ from . import clip_edits as ed
 
 VERSION = 1
 MIN_PIECE = 0.3  # seconds: a shorter piece is a flash, not a shot
+MAX_EFFECTS = 4  # on one piece
+EFFECT_GAP = 0.5  # seconds between two effects: never more than two flashes a second (photosensitive viewers)
 JOIN = 0.005  # pieces this close together play as one range
 
 
@@ -37,12 +41,34 @@ class Strict(BaseModel):
 
 # ---- the document ---------------------------------------------------------------------------------------------
 
+class PieceEffect(Strict):
+    kind: Literal["punch", "shake", "flash"]
+    at: float = Field(ge=0)  # source seconds, inside the piece
+
+
+class PieceText(Strict):
+    text: str = Field(min_length=1, max_length=60)
+    delay: float = Field(default=0.0, ge=0, le=60)  # seconds after the piece starts
+    seconds: float = Field(default=2.5, ge=1, le=6)
+    animation: Literal["pop", "slide", "fade", "typewriter", "words"] = "pop"
+    position: Literal["top", "centre", "bottom"] = "top"
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _one_line(cls, v):
+        return " ".join(str(v or "").split())
+
+
 class Piece(Strict):
     id: str = Field(min_length=1, max_length=20)
     src_in: float = Field(ge=0)
     src_out: float = Field(gt=0)
     camera: ed.Camera | None = None  # None: the track's camera
     transition_in: str | None = None  # how this piece starts after the one before it; None: the track's transition
+
+    move: ed.Camera | None = None  # where its camera has got to by its end; None: it stays still
+    effects: list[PieceEffect] = Field(default_factory=list)
+    text: PieceText | None = None
 
     @field_validator("transition_in")
     @classmethod
@@ -145,10 +171,28 @@ class SetMusicLevel(Strict):
     gap_db: int | None = Field(default=None, ge=6, le=30)
 
 
-Op = Annotated[Union[AddClip, TrimClip, SplitClip, RemoveClip, MoveClip, SetCamera, SetTransition,
+class SetMove(Strict):
+    op: Literal["SET_MOVE"]
+    id: str
+    to: ed.Camera | None  # None: the camera stays still
+
+
+class SetEffects(Strict):
+    op: Literal["SET_EFFECTS"]
+    id: str
+    effects: list[PieceEffect]  # all of the piece's effects; an empty list removes them
+
+
+class SetText(Strict):
+    op: Literal["SET_TEXT"]
+    id: str
+    text: PieceText | None
+
+
+Op = Annotated[Union[AddClip, TrimClip, SplitClip, RemoveClip, MoveClip, SetCamera, SetTransition, SetMove, SetEffects, SetText,
                      SetCaptionStyle, SetMusicLevel], Field(discriminator="op")]
 OP_NAMES = ("ADD_CLIP", "TRIM_CLIP", "SPLIT_CLIP", "REMOVE_CLIP", "MOVE_CLIP", "SET_CAMERA", "SET_TRANSITION",
-            "SET_CAPTION_STYLE", "SET_MUSIC_LEVEL")
+            "SET_MOVE", "SET_EFFECTS", "SET_TEXT", "SET_CAPTION_STYLE", "SET_MUSIC_LEVEL")
 _OP = TypeAdapter(Op)
 
 
@@ -220,11 +264,21 @@ def apply_op(tl: Timeline, op: Op, total: float | None) -> None:
         if op.src_out is not None:
             p.src_out = round(op.src_out, 3)
         _check_piece(p, total)
+        p.effects = [e for e in p.effects if p.src_in <= e.at < p.src_out]  # what was trimmed off takes its effects along
     elif isinstance(op, SplitClip):
         i, p = _piece(tl, op.id)
         if not p.src_in + MIN_PIECE <= op.at <= p.src_out - MIN_PIECE:
             raise Refused(f"The split at {op.at:.2f} s must be inside piece {p.id}, at least {MIN_PIECE} s from its ends")
         tail = Piece(id=_new_id(tl), src_in=round(op.at, 3), src_out=p.src_out, camera=p.camera)
+        tail.effects = [e for e in p.effects if e.at >= op.at]
+        p.effects = [e for e in p.effects if e.at < op.at]
+        if p.move is not None:  # each half does its share of the move
+            a, b, f = p.camera or v.camera or ed.Camera(), p.move, (op.at - p.src_in) / (p.src_out - p.src_in)
+            mid = ed.Camera(x=a.x + (b.x - a.x) * f, y=a.y + (b.y - a.y) * f, zoom=a.zoom + (b.zoom - a.zoom) * f)
+            p.move, tail.camera, tail.move = mid, mid, b
+        if p.text is not None and p.text.delay >= op.at - p.src_in:  # the text stays where it shows
+            tail.text = p.text.model_copy(update={"delay": round(p.text.delay - (op.at - p.src_in), 3)})
+            p.text = None
         p.src_out = round(op.at, 3)
         v.items.insert(i + 1, tail)
     elif isinstance(op, RemoveClip):
@@ -256,6 +310,25 @@ def apply_op(tl: Timeline, op: Op, total: float | None) -> None:
             if i == 0 and op.kind is not None:
                 raise Refused(f"Piece {p.id} opens the clip, so there is no join before it")
             p.transition_in = op.kind
+    elif isinstance(op, SetMove):
+        _i, p = _piece(tl, op.id)
+        if op.to is not None and op.to.push_in is not None:
+            raise Refused("The push-in is for the whole clip: set it with SET_CAMERA without an id")
+        p.move = op.to
+    elif isinstance(op, SetEffects):
+        _i, p = _piece(tl, op.id)
+        if len(op.effects) > MAX_EFFECTS:
+            raise Refused(f"A piece can have at most {MAX_EFFECTS} effects")
+        new = sorted((e.model_copy(update={"at": round(e.at, 3)}) for e in op.effects), key=lambda e: e.at)
+        for e in new:
+            if not p.src_in - 1e-6 <= e.at < p.src_out:
+                raise Refused(f"The {e.kind} at {e.at:.2f} s is outside piece {p.id} ({p.src_in:.2f}–{p.src_out:.2f} s)")
+        if any(b.at - a.at < EFFECT_GAP for a, b in zip(new, new[1:])):
+            raise Refused(f"Two effects must be at least {EFFECT_GAP} s apart")
+        p.effects = new
+    elif isinstance(op, SetText):
+        _i, p = _piece(tl, op.id)
+        p.text = op.text
     elif isinstance(op, SetCaptionStyle):
         from .captions import CaptionStyle
 
@@ -276,10 +349,11 @@ def _ranges(tl: Timeline) -> list[dict]:
     out: list[dict] = []
     for n, p in enumerate(tl.video.items):
         prev = out[-1] if out else None
-        if prev is not None and abs(p.src_in - prev["b"]) <= JOIN and p.camera == prev["camera"] and p.transition_in is None:
+        if (prev is not None and abs(p.src_in - prev["b"]) <= JOIN and p.camera == prev["camera"] and p.transition_in is None
+                and p.move is None and prev["move"] is None):
             prev["b"] = p.src_out
             continue
-        out.append({"a": p.src_in, "b": p.src_out, "camera": p.camera,
+        out.append({"a": p.src_in, "b": p.src_out, "camera": p.camera, "move": p.move,
                     "join": (p.transition_in or tl.video.transition) if n else None})
     return out
 
@@ -287,6 +361,39 @@ def _ranges(tl: Timeline) -> list[dict]:
 def segments(tl: Timeline) -> list[list[float]]:
     """The source ranges the renderer plays, in order."""
     return [[round(r["a"], 3), round(r["b"], 3)] for r in _ranges(tl)]
+
+
+def _starts(tl: Timeline) -> list[tuple[float, Piece]]:
+    out, t = [], 0.0
+    for p in tl.video.items:
+        out.append((t, p))
+        t += p.src_out - p.src_in
+    return out
+
+
+def clip_effects(tl: Timeline) -> tuple[list[dict], int]:
+    """(the effects on the clip's clock, how many are left out because they come too soon after another)."""
+    every = sorted(((round(t + max(e.at - p.src_in, 0.0), 3), e.kind) for t, p in _starts(tl) for e in p.effects))
+    kept: list[dict] = []
+    for at, kind in every:
+        if not kept or at - kept[-1]["at"] >= EFFECT_GAP - 1e-6:
+            kept.append({"at": at, "kind": kind})
+    return kept, len(every) - len(kept)
+
+
+def clip_texts(tl: Timeline) -> list[dict]:
+    """The animated texts on the clip's clock. A text ends with its piece, but shows for a second at least."""
+    out, end = [], ed.length(segments(tl))
+    for t, p in _starts(tl):
+        if p.text is None:
+            continue
+        size = p.src_out - p.src_in
+        at = t + min(p.text.delay, max(size - 1.0, 0.0))
+        seconds = min(p.text.seconds, max(t + size - at, 1.0), end - at)
+        if seconds > 0:
+            out.append({"at": round(at, 3), "seconds": round(seconds, 3), "text": p.text.text,
+                        "animation": p.text.animation, "position": p.text.position})
+    return out
 
 
 def edge_problems(tl: Timeline, words: list[dict]) -> list[str]:
@@ -353,10 +460,32 @@ def from_clip(clip_segments: list, edits: dict | None) -> Timeline:
         if layer.range_cameras and len(layer.range_cameras) == n:
             for p, cam in zip(tl.video.items, layer.range_cameras):
                 p.camera = cam
+        if layer.range_moves and len(layer.range_moves) == n:
+            for p, move in zip(tl.video.items, layer.range_moves):
+                p.move = move
+        for t, p in _starts(tl):  # effects and texts back onto the piece that is playing
+            size = p.src_out - p.src_in
+            p.effects = [PieceEffect(kind=e.kind, at=round(p.src_in + e.at - t, 3)) for e in layer.effects or []
+                         if t <= e.at < t + size][:MAX_EFFECTS]
+            for x in layer.texts or []:
+                if t <= x.at < t + size:
+                    p.text = PieceText(text=x.text, delay=round(x.at - t, 3), seconds=min(max(x.seconds, 1.0), 6.0),
+                                       animation=x.animation, position=x.position)
         if layer.joins and len(layer.joins) == n - 1:
             for p, kind in zip(tl.video.items[1:], layer.joins):
                 p.transition_in = None if kind == layer.transition else kind
     return tl
+
+
+def current(stored: dict | None, clip_segments: list, edits: dict | None) -> Timeline:
+    """The clip's stored timeline, or one made from the clip as it is when there is none that can be read."""
+    doc = state(stored)["doc"]
+    if doc:
+        try:
+            return Timeline(**doc)
+        except ValueError:
+            pass
+    return from_clip(clip_segments, edits)
 
 
 def to_layer(doc: dict | Timeline, edits: dict | None, ai: dict) -> tuple[dict, list[list[float]]]:
@@ -365,14 +494,16 @@ def to_layer(doc: dict | Timeline, edits: dict | None, ai: dict) -> tuple[dict, 
     ranges = _ranges(tl)
     segs = [[round(r["a"], 3), round(r["b"], 3)] for r in ranges]
     joins = [r["join"] for r in ranges[1:]]
-    cameras = [r["camera"] for r in ranges]
+    cameras, moves = [r["camera"] for r in ranges], [r["move"] for r in ranges]
     old, _bad = ed.parse(edits)
     layer = ed.EditLayer(start=min(a for a, _ in segs), end=max(b for _, b in segs), words=old.words if old else {},
                          cut_anyway=old.cut_anyway if old else [], ai=ai,
                          caption_style=tl.caption_style, music_gap_db=tl.music_gap_db,
                          camera=tl.video.camera, transition=tl.video.transition,
                          joins=joins if any(j != tl.video.transition for j in joins) else None,
-                         range_cameras=cameras if any(c is not None for c in cameras) else None)
+                         range_cameras=cameras if any(c is not None for c in cameras) else None,
+                         range_moves=moves if any(m is not None for m in moves) else None,
+                         effects=clip_effects(tl)[0] or None, texts=clip_texts(tl) or None)
     return {**layer.model_dump(), "timeline": True}, segs
 
 
