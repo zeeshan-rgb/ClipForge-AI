@@ -180,6 +180,8 @@ class Clip(Base):
     thumbnail: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     # 11.5: the owner's edit layer (new bounds, caption word fixes) over the AI's cut; see clip_edits.py
     edits: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    # Agent Studio (A1): the clip's timeline document and its undo/redo history; see timeline.py
+    timeline: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
 
     project: Mapped[Project] = relationship(back_populates="clips")
 

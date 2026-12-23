@@ -42,6 +42,7 @@ from . import brand as brand_mod
 from . import caption_emoji as emoji_mod
 from . import scene as scene_mod
 from . import clip_edits as edits_mod
+from . import timeline as timeline_mod
 from . import analytics
 from . import hooks as hooks_mod
 from . import learning as learning_mod
@@ -690,6 +691,8 @@ def _clips(ctx: StageContext) -> dict:
         # revisions are moved to the new clip. Edits on a moment no longer picked cannot be kept.
         kept_edits = {(c.moment_id, c.part or 1): (c.id, dict(c.edits))
                       for c in s.scalars(select(Clip).where(Clip.project_id == ctx.project_id)).all() if c.edits}
+        kept_timelines = {(c.moment_id, c.part or 1): c.timeline
+                          for c in s.scalars(select(Clip).where(Clip.project_id == ctx.project_id)).all() if c.timeline}
         clear_clips(s, ctx.settings, ctx.project_id)
         s.commit()
 
@@ -701,12 +704,17 @@ def _clips(ctx: StageContext) -> dict:
         preview = None
         segments, start, end, length = [list(seg) for seg in plan.segments], plan.start, plan.end, plan.duration
         edits = None
+        timeline_state = kept_timelines.get((moment["id"], plan.part))
         if (moment["id"], plan.part) in kept_edits:
             old_id, edits = kept_edits.pop((moment["id"], plan.part))
             layer, _bad = edits_mod.parse(edits)
             edits = {**edits, "ai": {"start": start, "end": end, "segments": segments, "duration": length},
                      "previous_clip": old_id}
-            if layer is not None:
+            doc = timeline_mod.state(timeline_state)["doc"] if edits.get("timeline") else None
+            if doc:  # an Agent Studio timeline keeps its exact pieces (they need not follow the AI's ranges)
+                segments = timeline_mod.segments(timeline_mod.Timeline(**doc))
+                start, end, length = segments[0][0], segments[-1][1], edits_mod.length(segments)
+            elif layer is not None:
                 segments = edits_mod.segments_for(segments, layer.start, layer.end)
                 start, end, length = segments[0][0], segments[-1][1], edits_mod.length(segments)
         if proxy and proxy.is_file() and length >= 1.0:
@@ -720,6 +728,7 @@ def _clips(ctx: StageContext) -> dict:
             segments=segments, duration=length,
             category=moment["category"], score=moment["score"], valid=plan.valid, report=plan.report,
             preview=preview, review="pending", overridden=False, edits=edits,
+            timeline=timeline_state if edits and edits.get("timeline") else None,
         ))
 
     summary = {

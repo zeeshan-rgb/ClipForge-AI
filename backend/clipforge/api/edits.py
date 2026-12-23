@@ -84,6 +84,7 @@ def _validate(s, project: Project, clip: Clip, start: float, end: float) -> dict
 
 def _apply(s, project: Project, clip: Clip, layer: dict | None, segments: list, kind: str, note: str | None) -> None:
     clip.edits, clip.segments = layer, segments
+    clip.timeline = None  # a manual-editor change: the Agent Studio timeline starts again from this cut
     clip.start, clip.end, clip.duration = segments[0][0], segments[-1][1], ed.length(segments)
     s.add(ClipRevision(clip_id=clip.id, kind=kind, edits=layer, segments=segments, note=note))
     project.status, project.status_detail = "processing", None

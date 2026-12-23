@@ -20,6 +20,7 @@ a test on real output.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Design, and an "as built" note per phase | When a phase changes the design |
 | [README.md](README.md) | What the app does today, how to run and set it up | When what the user sees changes |
 | [docs/PHASE11_PLAN.md](docs/PHASE11_PLAN.md) | Phase 11 plan (Creator Studio), milestones 11.1–11.10; approved 2026-11-17 with all proposals; progress per milestone in its section 7 | After every milestone |
+| [docs/AGENT_STUDIO_ARCHITECTURE.md](docs/AGENT_STUDIO_ARCHITECTURE.md) | Agent Studio design and stages A1–A6; D1 approved 2026-12-23; progress per stage in its section 10 | After every stage |
 
 At the end of a phase, all five are brought up to date before the phase is
 reported as done. Record what was tested and how, what failed and was fixed,
@@ -47,6 +48,7 @@ and what was not done. Never call a feature done because its screen exists.
 | `backend/clipforge/exports.py` | Export: video, `.txt`, `.json` sidecar and `rights.json` into the export folder |
 | `backend/clipforge/youtube.py` | YouTube: owner's OAuth client, PKCE sign-in, resumable private upload, privacy change, `publish_blocker` |
 | `backend/clipforge/rights.py` | Rights record and the download gate |
+| `backend/clipforge/timeline.py` | Agent Studio timeline: typed operations, checks, undo/redo; rendered through the clip edit layer |
 | `frontend/src/` | React + TypeScript + Tailwind dashboard |
 | `data/` | Database, project files, speech models (not in git) |
 | `tools/ffmpeg/` | FFmpeg and ffprobe (not in git) |
@@ -80,7 +82,11 @@ Run from the repository root (`D:\ClipForge-AI`).
   duration settings re-cuts from stored moments; changing the caption style
   re-captions without re-cutting. The AI is asked only by "Pick moments
   again", and for a Short's text: once per final render for clips without text
-  (one request for all of them), and by "Write again".
+  (one request for all of them), and by "Write again". Agent Studio
+  (owner-approved 2026-12-23, decision D1) adds one more: its Director, started
+  by the owner, may ask the AI once per run (and per "plan again") for a list of
+  timeline operations. Code checks every operation (`timeline.py`) and does the
+  edit; agents other than the Director never call the AI.
 - **The moment score is an estimate, never a prediction.** Every part shows
   whether the AI estimated it or code measured it; never word it as
   predicting views or virality, and never change weights without the owner.

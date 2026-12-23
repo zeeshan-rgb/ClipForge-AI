@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .api import jobs as jobs_api
+from .api import timeline as timeline_api
 from .api import music as music_api
 from .api import outreach as outreach_api
 from .api import analytics as analytics_api
@@ -123,6 +124,7 @@ def create_app(
     app.include_router(brand_api.router)
     app.include_router(scene_api.router)
     app.include_router(edits_api.router)
+    app.include_router(timeline_api.router)
     app.include_router(jobs_api.router)
 
     @app.websocket("/api/ws")

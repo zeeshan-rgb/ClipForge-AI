@@ -55,6 +55,11 @@ def _no_real_side_effects(monkeypatch):
     monkeypatch.setattr(system_api, "open_in_explorer", lambda folder: OPENED_FOLDERS.append(folder))
     monkeypatch.setattr("webbrowser.open", lambda *_a, **_k: False)
     monkeypatch.setattr(engine_module, "RETRY_DELAY_SECONDS", 0.01)
+    # the owner's real Gemini key (in the repository's .env) is never read by a test
+    from clipforge.ai import providers as ai_providers
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(ai_providers, "_api_key", lambda _settings: None)
 
 
 class FakeSource(IngestSource):

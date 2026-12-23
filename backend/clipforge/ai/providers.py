@@ -2,8 +2,8 @@
 
 `AgyReasoner`   - the Antigravity command-line tool, signed in with the owner's
                   subscription. Tested on this machine.
-`GeminiReasoner` - a Gemini API key. Written to the documented API but NOT yet
-                  run here: no key was available when it was built.
+`GeminiReasoner` - a Gemini API key (Google AI Studio). First run on this machine
+                  2026-12-09.
 """
 
 from __future__ import annotations
@@ -199,15 +199,20 @@ def parse_agy_output(stdout: str, code: int, model: str = "", seconds: float = 0
 
 
 class GeminiReasoner:
-    """Gemini through an API key. NOT yet exercised on this machine."""
+    """Gemini through an API key (Google AI Studio). Models are tried in order, like the agy route: a model
+    that fails (quota, overload, no JSON) hands over to the next. Each request has a time limit."""
 
     def __init__(self, settings: Settings, api_key: str) -> None:
-        if not settings.gemini_model:
+        models = [m.strip() for m in (settings.gemini_model or "").split(",") if m.strip()]
+        if not models:
             raise AIUnavailable("Set CLIPFORGE_GEMINI_MODEL in .env to the Gemini model to use.")
         from google import genai  # imported late: only needed on this route
+        from google.genai import types
 
-        self._client = genai.Client(api_key=api_key)
-        self._model = settings.gemini_model
+        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
+            timeout=int(settings.ai_timeout_seconds * 1000)))  # milliseconds
+        self._models = models
+        self._model = models[0]
         self.name = f"gemini:{self._model}"
 
     def ask_json(
@@ -223,22 +228,33 @@ class GeminiReasoner:
         for image in images or []:
             parts.append(f"Image file name: {image.name}")
             parts.append(types.Part.from_bytes(data=image.read_bytes(), mime_type="image/jpeg"))
-        if check:
-            check()
-        try:
-            response = self._client.models.generate_content(
-                model=self._model,
-                contents=parts,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json", response_json_schema=schema
-                ),
-            )
-        except Exception as exc:  # the SDK raises many types; all mean "no answer"
-            raise AIError(f"Gemini request failed: {str(exc)[:300]}") from exc
-        answer = extract_json(response.text or "")
-        if answer is None:
-            raise AIError("Gemini returned no JSON")
-        return answer
+        problems = []
+        for model in self._models:
+            if check:
+                check()
+            started = time.monotonic()
+            try:
+                response = self._client.models.generate_content(
+                    model=model,
+                    contents=parts,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json", response_json_schema=schema
+                    ),
+                )
+                answer = extract_json(response.text or "")
+            except Exception as exc:  # the SDK raises many types; all mean "no answer"
+                answer = None
+                problem = str(exc)[:300]
+            else:
+                problem = "returned no JSON"
+            log.info("AI call gemini:%s: %s in %.0fs", model, "ok" if answer is not None else "ERROR",
+                     time.monotonic() - started)
+            if answer is not None:
+                self.name = f"gemini:{model}"
+                return answer
+            log.warning("AI model %s failed: %s", model, problem)
+            problems.append(f"{model}: {problem}")
+        raise AIError("No AI model answered. " + " | ".join(problems))
 
 
 def _api_key(settings: Settings) -> str | None:
