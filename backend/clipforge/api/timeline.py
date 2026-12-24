@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from .. import colour as colour_mod
 from .. import director
 from .. import timeline as tlm
 from ..clip_edits import CROP_LAYOUTS
@@ -43,11 +44,17 @@ def _notes(clip, tl: tlm.Timeline) -> list[str]:
     return notes
 
 
+def _colours(tl: tlm.Timeline) -> list[list[float] | None]:
+    """Each piece's colour as the browser's draft preview draws it: the renderer's own matrix."""
+    return [colour_mod.for_browser(p.colour or tl.video.colour) for p in tl.video.items]
+
+
 def _view(clip) -> dict:
     tl = _current(clip)
     return {"timeline": tl.model_dump(), "segments": tlm.segments(tl), "duration": clip.duration,
             "can_undo": tlm.can_undo(clip.timeline), "can_redo": tlm.can_redo(clip.timeline),
-            "operations": list(tlm.OP_NAMES), "notes": _notes(clip, tl)}
+            "operations": list(tlm.OP_NAMES), "notes": _notes(clip, tl), "colours": _colours(tl),
+            "looks": colour_mod.looks()}
 
 
 def _write(s, project, clip, doc: dict) -> None:
@@ -93,7 +100,8 @@ def check_ops(project_id: int, clip_id: int, body: OpsBody, ctx: AppContext = De
     with ctx.session() as s:
         project, clip = _load(s, project_id, clip_id)
         result = _check(s, project, clip, body)
-        return {**result, "notes": _notes(clip, tlm.Timeline(**result["timeline"])) if result["ok"] else []}
+        new = tlm.Timeline(**result["timeline"]) if result["ok"] else None
+        return {**result, "notes": _notes(clip, new) if new else [], "colours": _colours(new) if new else []}
 
 
 @router.post("/{project_id}/clips/{clip_id}/timeline/ops")

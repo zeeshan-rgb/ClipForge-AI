@@ -500,4 +500,5 @@ under 30 setting combinations checked against real word timings.
 - [x] **A4 — Agent Studio page**: plan, timeline editing, draft preview, agent cards from the real job stages.
 - [x] **A5 — one instruction to a finished Short**: rendered, checked and measured; waits for the owner's approval.
 - [x] **A6 — moving zooms, effects, animated text**, and five ways for captions to come in.
-- [ ] **Colour changes**, wide and square output: wait for the owner's decision (D4, D3).
+- [x] **A7 — colour** for the whole clip or one piece.
+- [ ] **Wide and square output:** wait for the owner's decision (D3).

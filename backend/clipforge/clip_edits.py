@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from .colour import NATURAL, Colour
+
 MIN_SECONDS = 3.0
 MAX_SECONDS = 180.0  # YouTube's Shorts limit
 EDGE = 0.02  # a boundary this close to a word's edge is on the edge, not inside the word
@@ -68,6 +70,9 @@ class EditLayer(BaseModel):
     range_moves: list[Camera | None] | None = None
     effects: list[Effect] | None = None
     texts: list[MovingText] | None = None
+    # Agent Studio (A7): the picture's colour for the whole clip, and per range (None: the clip's)
+    colour: Colour | None = None
+    range_colours: list[Colour | None] | None = None
 
     @field_validator("joins")
     @classmethod
@@ -130,6 +135,8 @@ def apply_camera(plan, edits: dict | None, segments: list | None = None):
             changes["manual_spans"] = spans
         if layer is not None and layer.effects:
             changes["effects"] = [[e.at, e.kind] for e in layer.effects]
+        if colours := colour_spans(edits, segments):
+            changes["colours"] = colours
     return dataclasses.replace(plan, **changes) if changes else plan
 
 
@@ -160,6 +167,22 @@ def camera_spans(edits: dict | None, segments: list, plan=None) -> list[list[flo
             c = cam or still
             spans.append([round(t, 3), round(t + b - a, 3), c.x, c.y, c.zoom]
                          + ([move.x, move.y, move.zoom] if move is not None else []))
+        t += b - a
+    return spans
+
+
+def colour_spans(edits: dict | None, segments: list) -> list[list[float]]:
+    """(Agent Studio) [t0, t1, brightness, contrast, saturation, warmth] on the clip's clock where the colour changes."""
+    layer, _bad = parse(edits)
+    if layer is None:
+        return []
+    own = layer.range_colours or []
+    own = own if len(own) == len(segments) else [None] * len(segments)
+    spans, t = [], 0.0
+    for (a, b), c in zip(segments, own):
+        c = c or layer.colour
+        if c is not None and c != NATURAL:
+            spans.append([round(t, 3), round(t + b - a, 3), c.brightness, c.contrast, c.saturation, c.warmth])
         t += b - a
     return spans
 

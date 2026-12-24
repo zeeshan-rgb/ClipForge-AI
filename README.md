@@ -243,6 +243,8 @@ Options: `--port 9000`, `--no-browser`, `--data-dir <folder>`.
   draft before rendering, and can be undone.
   Each piece can have a moving camera, a punch-in, shake or flash at an exact moment, and an animated text of
   your own; captions can pop, slide, fade or build up word by word.
+  A piece or the whole clip can have a colour look (warm, cool, vivid, faded, moody, black and white) or your own
+  brightness, contrast, saturation and warmth.
   **Make a new Short** goes all the way instead: from one instruction to a
   rendered, checked Short with a title, which waits for your approval. It asks the AI twice (the plan, and the
   title and description), leaves your other clips alone, and shows the time, memory and AI use of each step.

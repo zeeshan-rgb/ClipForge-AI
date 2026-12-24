@@ -292,6 +292,8 @@ export interface ClipRevision {
 
 // ---- Agent Studio ----
 
+export interface Colour { brightness: number; contrast: number; saturation: number; warmth: number }
+export interface ColourLook { id: string; label: string; colour: Colour }
 export type EffectKind = 'punch' | 'shake' | 'flash'
 export type TextAnimation = 'pop' | 'slide' | 'fade' | 'typewriter' | 'words'
 export type CaptionAnimation = 'pop' | 'slide' | 'fade' | 'build' | 'none'
@@ -299,12 +301,12 @@ export interface PieceEffect { kind: EffectKind; at: number }
 export interface PieceText { text: string; delay: number; seconds: number; animation: TextAnimation; position: 'top' | 'centre' | 'bottom' }
 export interface TimelinePiece {
   id: string; src_in: number; src_out: number; camera: ClipCamera | null; transition_in: Transition | null
-  move: ClipCamera | null; effects: PieceEffect[]; text: PieceText | null
+  move: ClipCamera | null; effects: PieceEffect[]; text: PieceText | null; colour: Colour | null
 }
 
 export interface TimelineDoc {
   version: number
-  video: { items: TimelinePiece[]; camera: ClipCamera | null; transition: Transition }
+  video: { items: TimelinePiece[]; camera: ClipCamera | null; transition: Transition; colour: Colour | null }
   caption_style: CaptionStyle | null
   music_gap_db: number | null
 }
@@ -320,10 +322,13 @@ export type TimelineOp =
   | { op: 'SET_MOVE'; id: string; to: ClipCamera | null }
   | { op: 'SET_EFFECTS'; id: string; effects: PieceEffect[] }
   | { op: 'SET_TEXT'; id: string; text: PieceText | null }
+  | { op: 'SET_COLOUR'; id?: string; colour: Colour | null }
   | { op: 'SET_CAPTION_STYLE'; style: CaptionStyle | null }
   | { op: 'SET_MUSIC_LEVEL'; gap_db: number | null }
 
 export interface TimelineState {
+  colours: (number[] | null)[]  // one per piece, for the draft: the renderer's own colour matrix
+  looks: ColourLook[]
   timeline: TimelineDoc
   segments: [number, number][]
   duration: number
@@ -341,6 +346,7 @@ export interface TimelineCheck {
   problems: string[]
   duration?: number
   notes: string[]
+  colours: (number[] | null)[]
 }
 
 export interface DirectorPlan {
@@ -348,7 +354,7 @@ export interface DirectorPlan {
   instruction: string
   preset: string | null
   summary: string
-  pieces: { id: string; why: string; src_in: number; src_out: number; transition_in: Transition; zoom: number; said: string; move?: ClipCamera | null; effects?: PieceEffect[]; text?: PieceText | null }[]
+  pieces: { id: string; why: string; src_in: number; src_out: number; transition_in: Transition; zoom: number; said: string; move?: ClipCamera | null; effects?: PieceEffect[]; text?: PieceText | null; colour?: string | null }[]
   refused: RefusedOp[]
   problems: string[]
   duration: number | null

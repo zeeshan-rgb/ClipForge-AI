@@ -116,9 +116,9 @@ function Plan({ firstPlan, plan, jobId, project, clip, busy, unsaved }: {
               </span>
             </div>
             {p.why && <p className="text-soft">{p.why}</p>}
-            {(p.move || p.text || !!p.effects?.length) && (
+            {(p.move || p.text || p.colour || !!p.effects?.length) && (
               <p className="text-xs text-soft">
-                {[p.move && 'camera moves', ...(p.effects ?? []).map((e) => `${EFFECTS[e.kind].toLowerCase()} at ${clock(e.at)}`),
+                {[p.colour && `colour: ${p.colour.toLowerCase()}`, p.move && 'camera moves', ...(p.effects ?? []).map((e) => `${EFFECTS[e.kind].toLowerCase()} at ${clock(e.at)}`),
                   p.text && `text “${p.text.text}”`].filter(Boolean).join(' · ')}
               </p>
             )}

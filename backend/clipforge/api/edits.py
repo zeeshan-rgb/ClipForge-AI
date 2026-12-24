@@ -138,9 +138,10 @@ def save_edits(project_id: int, clip_id: int, body: EditBody, ctx: AppContext = 
                                  cut_anyway=check["problems"] if body.cut_anyway else kept, ai=_ai(clip),
                                  caption_style=body.caption_style, music_gap_db=body.music_gap_db,
                                  camera=body.camera, transition=body.transition)
+            layer.colour = before.colour if before is not None else None  # the whole clip's, wherever it is cut
             if before is not None and not moved:  # same pieces: what Agent Studio set on them stays
                 layer.range_cameras, layer.range_moves = before.range_cameras, before.range_moves
-                layer.effects, layer.texts = before.effects, before.texts
+                layer.effects, layer.texts, layer.range_colours = before.effects, before.texts, before.range_colours
                 if body.transition == before.transition:
                     layer.joins = before.joins
         except ValueError as e:

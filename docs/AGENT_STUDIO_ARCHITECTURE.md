@@ -1,7 +1,7 @@
 # Agent Studio: architecture and stages
 
-Status: **D1 approved 2026-12-23; stages A1 to A6 built (section 10).** D5 approved with "Start A4"
-the same day. D4 decided in part on 2026-12-24: moving zooms, effects and animated text. D2, D3 and colour are still open.
+Status: **D1 approved 2026-12-23; stages A1 to A7 built (section 10).** D5 approved with "Start A4"
+the same day. D4 approved on 2026-12-24: moving zooms, effects and animated text (A6), then colour (A7). D2 and D3 are still open.
 Originally written as a proposal on 2026-12-23, from an audit of the code at commit 34c2002 plus the Gemini API
 changes of 2026-12-09.
 
@@ -134,7 +134,7 @@ order. Later stages add text, music choice and other tracks.
   - `SET_CAPTION_STYLE` and `SET_MUSIC_LEVEL`.
 - **Next operations:** `ADD_TEXT` (title overlay at a time), `HIGHLIGHT_WORD` (emphasis on words really said) and
   `SET_MUSIC` (through the licence gate).
-- **Later operations,** each needing renderer work first (built in A6 as `SET_MOVE`, `SET_EFFECTS` and `SET_TEXT`; colour is not built): `ADD_KEYFRAME`, `ADD_EFFECT`, `CHANGE_COLOUR` (picture
+- **Later operations,** each needing renderer work first (built in A6 as `SET_MOVE`, `SET_EFFECTS` and `SET_TEXT`, and in A7 as `SET_COLOUR`): `ADD_KEYFRAME`, `ADD_EFFECT`, `CHANGE_COLOUR` (picture
   only) and more text animations.
 - **Validation** happens before an operation is applied:
   - the operation is known;
@@ -196,7 +196,7 @@ The existing rule is that schema changes are new nullable columns, so the change
 3. **D3: output formats.** Keep 1080x1920 only, or lift "Shorts only" for this module. Open; A1 allows only
    1080x1920.
 4. **D4: new rendering work, and in what order.** Keyframes and effects, colour (picture only), kinetic text.
-   **Moving zooms with effects, and animated text: approved 2026-12-24, both together (A6).** Colour: open.
+   **Moving zooms with effects, and animated text: approved 2026-12-24, both together (A6).** **Colour: approved the same day (A7).**
 5. **D5: where it lives.** A new nav item "Agent Studio" under Create, with the current Shorts flow untouched.
    **Approved 2026-12-23** and built in A4.
 
@@ -425,7 +425,7 @@ failures and retries.
   (`clickbait_problems`): a number or name nobody says is left out and reported.
 - **Storage:** new optional fields in the timeline document and edit layer. No database change; older timelines read as
   before.
-- **Limits:** effects and text don't show in the draft cut, only after rendering; there is no colour change; the
+- **Limits:** effects and text don't show in the draft cut, only after rendering; colour came later, in A7; the
   Director's moves have a fixed strength, which the owner can change by hand.
 
 **Gate, on real footage** (Tears of Steel, test clip 81, "stacked" layout). One instruction asked for a 15 s Short with a
@@ -442,3 +442,26 @@ slow zoom, a punch, a moving camera, a shake, a text and word-by-word captions, 
 Tests: `tests/test_motion.py` (32), one of them measuring the move, the flash and the text on rendered frames.
 Full suite: 797 of 798 passed. The other was a mistake in a new test (it trimmed a clip below the 3 s minimum); corrected,
 and its file passes.
+
+### A7 — colour (built 2026-12-24)
+
+- **One operation,** `SET_COLOUR`, for the whole clip or one piece; a piece's own colour wins. Four settings: brightness,
+  contrast, saturation (0 is black and white) and cool to warm. Seven looks to start from: natural, warm, cool, vivid,
+  faded, moody, black and white.
+- **The picture only.** Colour is applied to the composed frame, before captions, texts, titles and logos. The four
+  settings become one matrix (`colour.py`), about 5 ms a frame at 1080x1920.
+- **The draft preview shows it.** The server sends the renderer's own matrix, so there is one set of rules.
+- **The Director** may pick a look for the Short and another for a piece, such as a flashback in black and white, in its
+  one request. It can choose looks only; the sliders are the owner's.
+- **Storage:** new optional fields, no database change. The manual editor keeps the clip's colour; it has no colour
+  controls of its own.
+- **Limits:** no colour correction between shots, no film presets from files, no masks.
+
+**Gate, on real footage** (Tears of Steel, test clip 81). One instruction asked for a black-and-white flashback, a warm
+look elsewhere and a sepia border. The Director planned 4 pieces, 16.2 s, with the right look on each (1 request, 15 s),
+and said that a border is not possible. The last piece's saturation was then raised by hand on the page. The final passed
+its quality checks with 84 (two warnings: no narration, words shared with other clips). The frames show the
+flashback without colour and its captions and text in colour, and the draft in the browser showed the same colours.
+
+Tests: `tests/test_colour.py` (16), one of them measuring rendered frames.
+Full suite: all 814 passed.

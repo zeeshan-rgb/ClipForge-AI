@@ -5,10 +5,11 @@ import { Empty } from '../ui'
 export interface PreviewHandle { seek: (t: number) => void }
 
 const length = (p: TimelinePiece) => p.src_out - p.src_in
+const JOIN = 0.01  // a playhead this close to a join shows the piece it opens
 
 /** The rendered preview, or the draft: the source's preview copy played piece by piece, so a cut can be judged before rendering. */
-export function StudioPreview({ ref, project, clip, pieces, draft, busy, time, onTime }: {
-  ref: Ref<PreviewHandle>; project: Project; clip: Clip; pieces: TimelinePiece[]; draft: boolean; busy: boolean; time: number; onTime: (t: number) => void
+export function StudioPreview({ ref, project, clip, pieces, colours, draft, busy, time, onTime }: {
+  ref: Ref<PreviewHandle>; project: Project; clip: Clip; pieces: TimelinePiece[]; colours: (number[] | null)[]; draft: boolean; busy: boolean; time: number; onTime: (t: number) => void
 }) {
   const video = useRef<HTMLVideoElement>(null)
   const index = useRef(0)
@@ -20,7 +21,7 @@ export function StudioPreview({ ref, project, clip, pieces, draft, busy, time, o
     const v = video.current
     if (!v) return
     if (draft) {
-      let i = pieces.findIndex((p, n) => t < starts[n] + length(p))
+      let i = pieces.findIndex((p, n) => t < starts[n] + length(p) - JOIN)
       if (i < 0) i = pieces.length - 1
       index.current = i
       v.currentTime = Math.min(pieces[i].src_in + Math.max(0, t - starts[i]), pieces[i].src_out - 0.01)
@@ -69,9 +70,16 @@ export function StudioPreview({ ref, project, clip, pieces, draft, busy, time, o
         onLoadedMetadata={(e) => { if (time > 0) e.currentTarget.currentTime = time }}
         onTimeUpdate={(e) => onTime(e.currentTarget.currentTime)} />
     )
+  const under = pieces.findIndex((p, n) => time < starts[n] + length(p) - JOIN)
+  const colour = colours[under < 0 ? pieces.length - 1 : under]
   return (
     <div>
-      <video ref={video} key="draft" className="w-full rounded-md bg-black" preload="auto" playsInline
+      {colour && (
+        <svg aria-hidden="true" className="absolute h-0 w-0">
+          <filter id="draft-colour" colorInterpolationFilters="sRGB"><feColorMatrix type="matrix" values={colour.join(' ')} /></filter>
+        </svg>
+      )}
+      <video ref={video} key="draft" className="w-full rounded-md bg-black" style={colour ? { filter: 'url(#draft-colour)' } : undefined} preload="auto" playsInline
         src={`/api/projects/${project.id}/proxy`} onLoadedMetadata={() => seek(time)} onError={() => setFailed(true)}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
       {failed ? <p className="mt-2 text-sm text-bad">The preview copy of this video can’t be played.</p> : (
@@ -84,7 +92,7 @@ export function StudioPreview({ ref, project, clip, pieces, draft, busy, time, o
           void v.play().catch(() => setFailed(true))
         }}>{playing ? 'Pause' : 'Play the draft'}</button>
       )}
-      <p className="hint">The order and cuts only. Framing, captions, music, zoom and transitions appear after rendering.</p>
+      <p className="hint">The order, cuts and colour only. Framing, captions, music, zoom and transitions appear after rendering.</p>
     </div>
   )
 }

@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import { api, type CaptionAnimation, type CaptionPreset, type Clip, type ClipCamera, type Project, type TimelineDoc, type TimelineOp, type TimelinePiece, type Transition } from '../api'
+import { api, type CaptionAnimation, type CaptionPreset, type Clip, type ClipCamera, type ColourLook, type Project, type TimelineDoc, type TimelineOp, type TimelinePiece, type Transition } from '../api'
 import { CAPTION_ANIMATIONS, duration as clock } from '../format'
+import { ColourForm } from './ColourForm'
 import { PieceMotion } from './PieceMotion'
 import { Badge, ErrorNote, Section } from '../ui'
 
@@ -19,6 +20,8 @@ function offWord(t: number, words: Word[]) {
 
 export interface Draft {
   doc: TimelineDoc
+  colours: (number[] | null)[]
+  looks: ColourLook[]
   changes: number  // steps not applied yet
   problems: string[]
   notes: string[]
@@ -122,7 +125,7 @@ export function StudioTimeline({ project, clip, draft, busy, time, onSeek }: {
                 </span>
                 <span className="block truncate text-[11px] tabular-nums text-soft">{clock(p.src_in)} · {len(p).toFixed(1)} s</span>
                 <span className="block truncate text-[11px] text-faint">
-                  {p.move ? '⤢ ' : ''}{p.effects.length > 0 ? '✦ ' : ''}{p.text ? `T “${p.text.text}” ` : ''}{said || 'No speech'}
+                  {p.colour ? '◐ ' : ''}{p.move ? '⤢ ' : ''}{p.effects.length > 0 ? '✦ ' : ''}{p.text ? `T “${p.text.text}” ` : ''}{said || 'No speech'}
                 </span>
               </button>
               {(['in', 'out'] as const).map((side) => (
@@ -165,8 +168,14 @@ export function StudioTimeline({ project, clip, draft, busy, time, onSeek }: {
 
       {piece && (
         <div className="mt-5 grid gap-6 border-t border-line pt-4 lg:grid-cols-2">
+          <div className="space-y-5">
           <PieceForm key={`${piece.id}-${piece.src_in}-${piece.src_out}-${JSON.stringify(piece.camera)}`} n={at + 1} piece={piece} first={at === 0}
             track={doc.video.transition} words={words} locked={locked} onOps={draft.add} />
+          <ColourForm key={`${piece.id}-${JSON.stringify([piece.colour, doc.video.colour])}`} title={`Colour for piece ${at + 1}`} looks={draft.looks} own={piece.colour}
+            base={doc.video.colour} unset="The clip’s colour" locked={locked} onChange={(colour) => draft.add([{ op: 'SET_COLOUR', id: piece.id, colour }])} />
+          <ColourForm key={`all-${JSON.stringify(doc.video.colour)}`} title="Colour for the whole clip" looks={draft.looks} own={doc.video.colour}
+            base={null} unset="As filmed" locked={locked} onChange={(colour) => draft.add([{ op: 'SET_COLOUR', colour }])} />
+          </div>
           <div className="space-y-5">
             <PieceMotion key={`${piece.id}-${JSON.stringify([piece.camera, piece.move, piece.effects, piece.text])}`} n={at + 1} piece={piece} words={words}
               locked={locked} playhead={under === at ? splitAt : null} onOps={draft.add} />

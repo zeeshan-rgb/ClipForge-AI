@@ -50,6 +50,8 @@ function useDraft(project: Project, clip: Clip, base: TimelineState): Draft {
 
   return {
     doc: checked?.timeline ?? base.timeline,
+    colours: checked?.colours ?? base.colours,
+    looks: base.looks,
     changes: steps.length,
     problems: checked?.problems ?? problems ?? [],
     notes: checked?.notes ?? base.notes,
@@ -105,7 +107,7 @@ function Studio({ project, clips, clip, base }: { project: Project; clips: Clip[
               </button>
             ))}
           </div>
-          <StudioPreview ref={player} project={project} clip={clip} pieces={draft.doc.video.items} draft={asDraft} busy={busy} time={time} onTime={setTime} />
+          <StudioPreview ref={player} project={project} clip={clip} pieces={draft.doc.video.items} colours={draft.colours} draft={asDraft} busy={busy} time={time} onTime={setTime} />
           {rendering && !asDraft && clip.has_vertical && <p className="mt-2 text-sm text-accent">Rendering the new version. Until it finishes, this is the one before.</p>}
           {changed && !asDraft && <p className="mt-2 text-sm text-accent">This is the last render, without your unapplied changes.</p>}
         </Section>

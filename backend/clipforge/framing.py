@@ -25,6 +25,7 @@ from typing import Any, Callable
 
 import numpy as np
 
+from . import colour as colour_mod
 from .captions import SIDE_MARGIN as CAPTION_SIDE
 from .config import Settings
 from .media import read_frames
@@ -628,6 +629,7 @@ class FramePlan:
     # (A6: a span of eight figures glides to the last three by its end)
     manual_spans: list[list[float]] = field(default_factory=list)
     effects: list[list[Any]] = field(default_factory=list)  # A6: [t, "punch" | "shake" | "flash"]
+    colours: list[list[float]] = field(default_factory=list)  # A7: [t0, t1, brightness, contrast, saturation, warmth]
 
     def _own(self, t: float) -> tuple[float, float, float] | None:
         """The camera of the piece playing at t, if it has one of its own."""
@@ -781,7 +783,7 @@ class FramePlan:
                 "facecam": self.facecam.to_list() if self.facecam else None,
                 "anchor": self.anchor, "zoom": self.zoom, "follow": self.follow, "cam_off": self.cam_off,
                 "manual_offset": self.manual_offset, "manual_zoom": self.manual_zoom,
-                "manual_spans": self.manual_spans, "effects": self.effects}
+                "manual_spans": self.manual_spans, "effects": self.effects, "colours": self.colours}
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> "FramePlan":
@@ -792,7 +794,8 @@ class FramePlan:
                          manual_offset=[float(v) for v in (d.get("manual_offset") or [0.0, 0.0])[:2]],
                          manual_zoom=float(d.get("manual_zoom") or 1.0),
                          manual_spans=[[float(v) for v in x] for x in d.get("manual_spans") or []],
-                         effects=[[float(a), str(k)] for a, k in d.get("effects") or []])
+                         effects=[[float(a), str(k)] for a, k in d.get("effects") or []],
+                         colours=[[float(v) for v in x] for x in d.get("colours") or []])
 
 
 def stacked_regions(W: float, H: float, cam: Box | None) -> list[tuple[Box, Box, str]]:
@@ -929,9 +932,15 @@ def decode_size(src_w: int, src_h: int, out_w: int) -> tuple[tuple[int, int], fl
 
 def drawer(plan: FramePlan, out_w: int, src_scale: float) -> Callable[[np.ndarray, float], np.ndarray]:
     out_h = out_w * 16 // 9
+    colours = [(c[0], c[1], colour_mod.matrix(colour_mod.Colour(brightness=c[2], contrast=c[3], saturation=c[4], warmth=c[5])))
+               for c in plan.colours]
 
     def draw(frame: np.ndarray, t: float) -> np.ndarray:
         out = compose(frame, plan.regions(t), out_w, out_h, src_scale)
+        for t0, t1, m in colours:
+            if t0 - 1e-4 <= t < t1 - 1e-4:
+                out = colour_mod.apply(out, m)
+                break
         white = plan.flash_at(t) if plan.effects else 0.0
         if white > 0:  # the text is drawn later, so it stays readable through a flash
             import cv2

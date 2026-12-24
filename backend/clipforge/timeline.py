@@ -1,4 +1,4 @@
-"""Agent Studio timeline (stages A1, A2 and A6): one clip's edits as a versioned document of typed operations. No AI.
+"""Agent Studio timeline (stages A1, A2, A6 and A7): one clip's edits as a versioned document of typed operations. No AI.
 
 The timeline is the shared editing state that agents (and the owner) change. They change it only through the
 operations below; every batch is checked before anything is applied, a refused operation is reported with its
@@ -15,7 +15,6 @@ belong to the piece, so they go with it when it is moved.
 
 Limits (lifted in later stages, see docs/AGENT_STUDIO_ARCHITECTURE.md):
 - one video track; push-in is for the whole clip, not one piece;
-- no colour operations.
 There is no operation that changes a caption word: captions show what was heard, and a text is not a caption.
 """
 
@@ -27,6 +26,7 @@ from typing import Annotated, Any, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 
 from . import clip_edits as ed
+from .colour import Colour
 
 VERSION = 1
 MIN_PIECE = 0.3  # seconds: a shorter piece is a flash, not a shot
@@ -69,6 +69,7 @@ class Piece(Strict):
     move: ed.Camera | None = None  # where its camera has got to by its end; None: it stays still
     effects: list[PieceEffect] = Field(default_factory=list)
     text: PieceText | None = None
+    colour: Colour | None = None  # A7; None: the track's colour
 
     @field_validator("transition_in")
     @classmethod
@@ -84,6 +85,7 @@ class VideoTrack(Strict):
     items: list[Piece] = Field(default_factory=list)
     camera: ed.Camera | None = None  # the whole clip, as in the manual editor
     transition: str = "cut"
+    colour: Colour | None = None  # the whole clip's (A7)
 
     @field_validator("transition")
     @classmethod
@@ -189,10 +191,16 @@ class SetText(Strict):
     text: PieceText | None
 
 
+class SetColour(Strict):
+    op: Literal["SET_COLOUR"]
+    colour: Colour | None  # None: as filmed (or, for one piece, the clip's colour)
+    id: str | None = None  # one piece; None: the whole clip
+
+
 Op = Annotated[Union[AddClip, TrimClip, SplitClip, RemoveClip, MoveClip, SetCamera, SetTransition, SetMove, SetEffects, SetText,
-                     SetCaptionStyle, SetMusicLevel], Field(discriminator="op")]
+                     SetColour,                     SetCaptionStyle, SetMusicLevel], Field(discriminator="op")]
 OP_NAMES = ("ADD_CLIP", "TRIM_CLIP", "SPLIT_CLIP", "REMOVE_CLIP", "MOVE_CLIP", "SET_CAMERA", "SET_TRANSITION",
-            "SET_MOVE", "SET_EFFECTS", "SET_TEXT", "SET_CAPTION_STYLE", "SET_MUSIC_LEVEL")
+            "SET_MOVE", "SET_EFFECTS", "SET_TEXT", "SET_COLOUR", "SET_CAPTION_STYLE", "SET_MUSIC_LEVEL")
 _OP = TypeAdapter(Op)
 
 
@@ -269,7 +277,7 @@ def apply_op(tl: Timeline, op: Op, total: float | None) -> None:
         i, p = _piece(tl, op.id)
         if not p.src_in + MIN_PIECE <= op.at <= p.src_out - MIN_PIECE:
             raise Refused(f"The split at {op.at:.2f} s must be inside piece {p.id}, at least {MIN_PIECE} s from its ends")
-        tail = Piece(id=_new_id(tl), src_in=round(op.at, 3), src_out=p.src_out, camera=p.camera)
+        tail = Piece(id=_new_id(tl), src_in=round(op.at, 3), src_out=p.src_out, camera=p.camera, colour=p.colour)
         tail.effects = [e for e in p.effects if e.at >= op.at]
         p.effects = [e for e in p.effects if e.at < op.at]
         if p.move is not None:  # each half does its share of the move
@@ -326,6 +334,11 @@ def apply_op(tl: Timeline, op: Op, total: float | None) -> None:
         if any(b.at - a.at < EFFECT_GAP for a, b in zip(new, new[1:])):
             raise Refused(f"Two effects must be at least {EFFECT_GAP} s apart")
         p.effects = new
+    elif isinstance(op, SetColour):
+        if op.id is None:
+            v.colour = op.colour
+        else:
+            _piece(tl, op.id)[1].colour = op.colour
     elif isinstance(op, SetText):
         _i, p = _piece(tl, op.id)
         p.text = op.text
@@ -344,16 +357,16 @@ def apply_op(tl: Timeline, op: Op, total: float | None) -> None:
 def _ranges(tl: Timeline) -> list[dict]:
     """What the renderer plays, in order: source range, its own camera (or None), and the transition into it.
 
-    Pieces that play straight on from the one before (touching, same camera, no transition of their own) are one
+    Pieces that play straight on from the one before (touching, same camera and colour, no transition of their own) are one
     range, so splitting a piece changes nothing until a piece is changed."""
     out: list[dict] = []
     for n, p in enumerate(tl.video.items):
         prev = out[-1] if out else None
         if (prev is not None and abs(p.src_in - prev["b"]) <= JOIN and p.camera == prev["camera"] and p.transition_in is None
-                and p.move is None and prev["move"] is None):
+                and p.move is None and prev["move"] is None and p.colour == prev["colour"]):
             prev["b"] = p.src_out
             continue
-        out.append({"a": p.src_in, "b": p.src_out, "camera": p.camera, "move": p.move,
+        out.append({"a": p.src_in, "b": p.src_out, "camera": p.camera, "move": p.move, "colour": p.colour,
                     "join": (p.transition_in or tl.video.transition) if n else None})
     return out
 
@@ -471,6 +484,10 @@ def from_clip(clip_segments: list, edits: dict | None) -> Timeline:
                 if t <= x.at < t + size:
                     p.text = PieceText(text=x.text, delay=round(x.at - t, 3), seconds=min(max(x.seconds, 1.0), 6.0),
                                        animation=x.animation, position=x.position)
+        tl.video.colour = layer.colour
+        if layer.range_colours and len(layer.range_colours) == n:
+            for p, colour in zip(tl.video.items, layer.range_colours):
+                p.colour = colour
         if layer.joins and len(layer.joins) == n - 1:
             for p, kind in zip(tl.video.items[1:], layer.joins):
                 p.transition_in = None if kind == layer.transition else kind
@@ -495,6 +512,7 @@ def to_layer(doc: dict | Timeline, edits: dict | None, ai: dict) -> tuple[dict, 
     segs = [[round(r["a"], 3), round(r["b"], 3)] for r in ranges]
     joins = [r["join"] for r in ranges[1:]]
     cameras, moves = [r["camera"] for r in ranges], [r["move"] for r in ranges]
+    colours = [r["colour"] for r in ranges]
     old, _bad = ed.parse(edits)
     layer = ed.EditLayer(start=min(a for a, _ in segs), end=max(b for _, b in segs), words=old.words if old else {},
                          cut_anyway=old.cut_anyway if old else [], ai=ai,
@@ -503,7 +521,8 @@ def to_layer(doc: dict | Timeline, edits: dict | None, ai: dict) -> tuple[dict, 
                          joins=joins if any(j != tl.video.transition for j in joins) else None,
                          range_cameras=cameras if any(c is not None for c in cameras) else None,
                          range_moves=moves if any(m is not None for m in moves) else None,
-                         effects=clip_effects(tl)[0] or None, texts=clip_texts(tl) or None)
+                         effects=clip_effects(tl)[0] or None, texts=clip_texts(tl) or None,
+                         colour=tl.video.colour, range_colours=colours if any(c is not None for c in colours) else None)
     return {**layer.model_dump(), "timeline": True}, segs
 
 

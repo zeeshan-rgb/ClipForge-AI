@@ -1,16 +1,16 @@
 # ClipForge AI — Project status
 
-Updated 2026-12-23: Agent Studio stages A1 to A6 built; Phase 11 (Creator Studio) finished 2026-12-09. Detail for each phase is in
+Updated 2026-12-23: Agent Studio stages A1 to A7 built; Phase 11 (Creator Studio) finished 2026-12-09. Detail for each phase is in
 [ROADMAP.md](ROADMAP.md); feature items are in [TASKS.md](TASKS.md).
 
-## 2026-12-23: Agent Studio, stages A1 to A6
+## 2026-12-23: Agent Studio, stages A1 to A7
 
 The owner asked for an Agent Studio (several agents building one shared,
 versioned timeline). The design is in
 [AGENT_STUDIO_ARCHITECTURE.md](AGENT_STUDIO_ARCHITECTURE.md). The owner
 approved D1: one Director request to the AI per run proposes timeline
 operations, and code checks them and makes the edit. D5 (its own page under Create) was
-approved with A4. D2–D4 are open.
+approved with A4, D4 with A6 and A7. D2 and D3 are open.
 
 **A1 built:** the timeline document, nine checked operations, undo and redo,
 and the `clips.timeline` column. Each timeline renders through the existing
@@ -49,7 +49,12 @@ Checked on real footage: a 16.2 s Short with moves, a punch, a shake and a typed
 Full suite: 797 of 798 passed. The other was a mistake in a new test (it trimmed a clip below the 3 s minimum); corrected,
 and its file passes.
 
-**Open for the owner:** colour changes (rest of D4), wide or square output (D3), and confirming the three refusals (D2).
+**A7 built (2026-12-24):** colour for the whole clip or one piece: seven looks and four sliders, shown in the draft
+preview too. The Director may pick looks. Checked on real footage: a Short with a black-and-white flashback in a warm
+clip passed its quality checks (84).
+Full suite: all 814 passed.
+
+**Open for the owner:** wide or square output (D3), and confirming the three refusals (D2).
 
 **Also on 2026-12-09:** the AI can now run through a Gemini API key, with a
 list of fallback models and a time limit per request. Antigravity's quota had

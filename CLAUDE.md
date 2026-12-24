@@ -20,7 +20,7 @@ a test on real output.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Design, and an "as built" note per phase | When a phase changes the design |
 | [README.md](README.md) | What the app does today, how to run and set it up | When what the user sees changes |
 | [docs/PHASE11_PLAN.md](docs/PHASE11_PLAN.md) | Phase 11 plan (Creator Studio), milestones 11.1–11.10; approved 2026-11-17 with all proposals; progress per milestone in its section 7 | After every milestone |
-| [docs/AGENT_STUDIO_ARCHITECTURE.md](docs/AGENT_STUDIO_ARCHITECTURE.md) | Agent Studio design and stages A1–A6; D1 and D5 approved 2026-12-23, D4 in part 2026-12-24; progress per stage in its section 10 | After every stage |
+| [docs/AGENT_STUDIO_ARCHITECTURE.md](docs/AGENT_STUDIO_ARCHITECTURE.md) | Agent Studio design and stages A1–A7; D1 and D5 approved 2026-12-23, D4 2026-12-24; progress per stage in its section 10 | After every stage |
 
 At the end of a phase, all five are brought up to date before the phase is
 reported as done. Record what was tested and how, what failed and was fixed,
@@ -50,6 +50,7 @@ and what was not done. Never call a feature done because its screen exists.
 | `backend/clipforge/rights.py` | Rights record and the download gate |
 | `backend/clipforge/director.py` | Agent Studio's Director: one AI request per plan, turned into checked operations; the owner applies the plan. A run (`agent_edit` in `pipelines.py`) makes a new Short from one instruction; its clips have no moment, rank from 101, and are kept when the project is cut again |
 | `backend/clipforge/motion_text.py` | Animated texts on a piece (A6): placed by the opening title's code, never a caption |
+| `backend/clipforge/colour.py` | The picture's colour (A7): looks and the one matrix the renderer and the draft preview share |
 | `backend/clipforge/measure.py` | Time and peak memory of a job stage (this process and the FFmpeg it starts) |
 | `backend/clipforge/timeline.py` | Agent Studio timeline: typed operations, checks, undo/redo; rendered through the clip edit layer |
 | `frontend/src/` | React + TypeScript + Tailwind dashboard; Agent Studio is `pages/AgentStudio.tsx` |
@@ -120,6 +121,8 @@ Run from the repository root (`D:\ClipForge-AI`).
   name the video doesn't back up. Caption animations change how a line comes in, never its words or times.
 - **Two effects are never closer than 0.5 s** (`timeline.EFFECT_GAP`), so a Short never flashes more than twice a
   second. Don't lower it.
+- **Colour changes the picture only** (A7): it is applied before captions, texts, titles and logos are drawn. The
+  browser gets its matrix from `colour.for_browser`; never work colours out again in the frontend.
 - **Captions sit at 60% down and inside the centre 740 px** (owner's choice,
   2026-11-17), clear of YouTube's right-hand buttons and the title below 78%.
   These limits live in `captions.py` (`RIGHT_BUTTONS`, `SAFE_WIDTH`,
